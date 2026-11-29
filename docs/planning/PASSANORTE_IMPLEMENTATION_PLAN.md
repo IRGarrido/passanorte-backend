@@ -1,12 +1,12 @@
 ---
 document_id: passanorte-implementation-plan
 format_version: "1.0"
-plan_version: "1.2"
+plan_version: "1.3"
 converted_at: "2026-11-23"
 language: pt-BR
 purpose: ai_retrieval_and_implementation_guidance
 status: in_progress
-last_updated: "2026-11-23"
+last_updated: "2026-11-28"
 requirements_baseline: "Matriz 2.0 de 17/11/2026"
 requirements_total: 61
 mvp_requirements: 53
@@ -430,7 +430,7 @@ Testes de domínio/concorrência em PostgreSQL, falhas do broker/retry, concilia
 
 ## SPRINT S5 — Cupons resgate e validação por parceiro
 
-- status: planned
+- status: implemented_backend
 - etapa: Etapa 2 Implementar serviços faltantes
 - depends_on: S4
 - condicao_de_entrada: Depende de S4 e do vínculo fornecedor→parceiro de S3.
@@ -441,27 +441,27 @@ Testes de domínio/concorrência em PostgreSQL, falhas do broker/retry, concilia
 
 #### TASK S5.1
 
-- status: planned
+- status: implemented_backend
 - acao: Implementar CRUD/desativação de cupons: parceiro ativo, CNPJ associado, título, benefício, condições, custo inteiro ≥ 1 e disponibilidade inicial ≥ 1. Preservar custo/condições dos já emitidos ao editar o catálogo.
 
 #### TASK S5.2
 
-- status: planned
+- status: implemented_backend
 - acao: Implementar catálogo para turista e meus cupons, indicando já resgatado, disponibilidade, QR/código textual, situação e data de uso. Cupom inativo/esgotado não pode ser resgatado.
 
 #### TASK S5.3
 
-- status: planned
+- status: implemented_backend
 - acao: Implementar resgate transacional com bloqueios, unique(turista,cupom), código aleatório verificável e chave de idempotência. Débito, limite, código, auditoria e outbox confirmam juntos; falha não produz efeito parcial.
 
 #### TASK S5.4
 
-- status: planned
+- status: implemented_backend
 - acao: Validação exige admin ou supplier do parceiro. Consultar vínculo vigente, não confiar em partner_id fornecido pelo cliente. Garantir transição única para utilizado e registrar ator/data. Código inválido, utilizado ou de outro parceiro recebe motivo adequado.
 
 #### TASK S5.5
 
-- status: planned
+- status: implemented_backend
 - acao: Remover /prizes e contratos de brindes, com migração e aviso de mudança de contrato. As telas de validação web e cupons no app estão pendentes em P4.
 
 ### Critérios de aceite da sprint
@@ -474,6 +474,8 @@ Testes de domínio/concorrência em PostgreSQL, falhas do broker/retry, concilia
 ### Evidências de conclusão
 
 Relatório de concorrência PostgreSQL, trilha de auditoria protegida, testes negativos RBAC e jornada integrada pelo Kong.
+
+Registro de backend e evidências: [S5_BACKEND.md](../implementation/S5_BACKEND.md). Clientes e aceite de produto permanecem pendentes. Versão 1.3, de 2026-11-28: registra a implementação S5 e a aprovação explícita de D04, sem alterar os critérios originais ou promover P4.
 
 ## SPRINT S6 — Notificações analytics e aceite do sistema principal
 
@@ -696,7 +698,7 @@ Estas decisões não impedem planejar o projeto. Devem ser fechadas pelo respons
   - Momento: Antes de S4
 - **D04**
   - Tema: Desativação de parceiro e cupom já resgatado
-  - Decisão a registrar: Matriz bloqueia novo cupom para parceiro inativo, mas não define uso de cupom já emitido. Proposta: preservar direito emitido e permitir validação administrativa; bloquear emissão nova. Decidir fornecedor inativo e uso após desativação do cupom.
+  - Decisão aprovada pelo usuário em 2026-11-28: preservar o uso de cupons já emitidos após desativação do cupom. Parceiro inativo bloqueia novos resgates e permite validação dos emitidos somente por administrador. Fornecedor inativo nunca valida; consultar vínculo vigente no Auth. Ver [S5_BACKEND.md](../implementation/S5_BACKEND.md).
   - Momento: Antes de S5
 - **D05**
   - Tema: Contato do parceiro

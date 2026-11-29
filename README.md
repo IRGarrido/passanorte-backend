@@ -25,6 +25,8 @@ flowchart TD
 
 [Contrato e validação da S4](docs/implementation/S4_BACKEND.md)
 
+[Contrato, migração e evidências da S5 — cupons e validação por parceiro](docs/implementation/S5_BACKEND.md)
+
 ## Primeiro uso local
 
 Pré-requisitos: Docker com Compose v2 e uv. No Windows, inicie Docker Desktop em modo Linux.

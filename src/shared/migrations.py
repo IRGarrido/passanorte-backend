@@ -38,4 +38,8 @@ def run(domain: str, metadata: MetaData) -> None:
             if connection.scalar(text("SELECT to_regclass(:name)"), {"name": f"{domain}.{table}"}):
                 privileges = "ALL" if table == "alembic_version" else "UPDATE, DELETE, TRUNCATE"
                 connection.execute(text(f'REVOKE {privileges} ON "{domain}"."{table}" FROM {runtime}'))
+        if domain == "gamification":
+            for table in ("legacy_prizes", "legacy_badges", "legacy_redeem_codes"):
+                if connection.scalar(text("SELECT to_regclass(:name)"), {"name": f"{domain}.{table}"}):
+                    connection.execute(text(f'REVOKE ALL ON "{domain}"."{table}" FROM {runtime}'))
     engine.dispose()
