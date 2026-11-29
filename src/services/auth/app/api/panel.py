@@ -19,6 +19,14 @@ router = APIRouter(tags=["panel"])
 require_admin = require_role(UserRole.admin)
 
 
+@router.get("/internal/panel-users/{user_id}", include_in_schema=False)
+def current_panel_authorization(user_id: str, db: Session = Depends(get_db)) -> dict:
+    user = db.get(User, user_id)
+    if user is None or user.role == UserRole.tourist:
+        raise ApiError("not_found", "Usuário do painel não encontrado.", 404)
+    return {"id": user.id, "role": user.role.value, "partner_id": user.partner_id, "is_active": user.is_active}
+
+
 class PanelUserInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     surname: str = Field(min_length=1, max_length=120)

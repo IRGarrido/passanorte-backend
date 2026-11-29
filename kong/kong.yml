@@ -98,7 +98,9 @@ services:
       - name: benefits-api
         regex_priority: 110
         strip_path: false
-        paths: ["~/api/v1/me/(balance|coupons)(/.*)?$", "~/api/v1/partners(/.*)?$"]
+        paths:
+          - "~/api/v1/me/(balance|coupons)(/.*)?$"
+          - "~/api/v1/(partners|coupons|admin/coupons|coupon-validations)(/.*)?$"
         plugins:
           - name: jwt
             config:
