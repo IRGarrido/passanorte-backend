@@ -20,6 +20,7 @@ from services.notifications.app.core import deps as notif_deps  # noqa: E402
 from services.notifications.app.main import create_test_app as notif_factory  # noqa: E402
 from shared.security import create_access_token  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("notification_audience")
 
 @pytest.fixture
 def services(db_session, replay):
@@ -47,11 +48,11 @@ def test_us6_notification_flow(services, replay, db_session):
     db_session.add(Category(id="cat-cultura", name="Cultura"))
     db_session.commit()
 
+    from services.notifications.app.core.preferences import sync_profile
+
     # 1. turistas se inscrevem em interesses (RF37)
-    notif.put("/api/v1/subscriptions", json={"category_ids": ["cat-cultura"]},
-              headers=auth_headers("user-1"))
-    notif.put("/api/v1/subscriptions", json={"category_ids": ["cat-natureza"]},
-              headers=auth_headers("user-2"))
+    sync_profile(db_session, {"user_id": "user-1", "version": 0, "category_ids": ["cat-cultura"]})
+    sync_profile(db_session, {"user_id": "user-2", "version": 0, "category_ids": ["cat-natureza"]})
 
     # 2. catalog cadastra ponto na categoria → inscrito recebe, não-inscrito não (SC-008)
     resp = catalog.post(
@@ -112,6 +113,6 @@ def test_gamification_completion_notifies_tourist(db_session, replay):
         "/api/v1/notifications", headers={"Authorization": f"Bearer {token}"}
     ).json()["items"]
     assert len(inbox) == 1
-    assert inbox[0]["kind"] == "new_route"
+    assert inbox[0]["kind"] == "route_completed"
     assert "r-1" in inbox[0]["payload"]
     assert "redeem_code" not in inbox[0]["payload"]

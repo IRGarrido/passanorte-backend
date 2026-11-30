@@ -146,7 +146,7 @@ services:
         paths: ["~/docs/insights/?$", '~/openapi/insights\.json$']
       - name: insights-api
         strip_path: false
-        paths: ["~/api/v1/(heatmap|accesses|rankings|distributions)(/.*)?$"]
+        paths: ["~/api/v1/(dashboard|heatmap|accesses|rankings|distributions)(/.*)?$"]
         plugins:
           - name: jwt
             config:
@@ -168,7 +168,7 @@ services:
         paths: ["~/docs/notifications/?$", '~/openapi/notifications\.json$']
       - name: notifications-api
         strip_path: false
-        paths: ["~/api/v1/(subscriptions|notifications)(/.*)?$"]
+        paths: ["~/api/v1/(subscriptions|notifications|notification-preferences|devices|admin/push)(/.*)?$"]
         plugins:
           - name: jwt
             config:

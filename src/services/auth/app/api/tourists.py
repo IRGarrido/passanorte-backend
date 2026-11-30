@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from services.auth.app.core.categories import get_category_lookup, validate_categories
 from services.auth.app.core.deps import get_db
+from services.auth.app.core.projections import publish_tourist, tourist_snapshot
 from services.auth.app.models.user import TouristInterest, TouristProfile, User, UserRole
 from services.auth.app.schemas.auth_schemas import MeResponse, TouristCreate
 from shared.errors import ApiError
@@ -19,6 +20,18 @@ from shared.logging import log_event
 from shared.security import encrypt_pii, hash_password, pii_uniqueness_hash
 
 router = APIRouter(tags=["tourists"])
+
+
+@router.post("/internal/notification-audience", include_in_schema=False)
+def notification_audience(category_ids: list[str], after: str = Query("", max_length=36),
+                          db: Session = Depends(get_db)) -> dict:
+    if len(category_ids) > 100:
+        raise ApiError("invalid_categories", "Máximo de 100 categorias.", 422)
+    rows = db.query(User).filter(User.role == UserRole.tourist, User.is_active.is_(True), User.id > after,
+        User.id.in_(db.query(TouristInterest.user_id).filter(TouristInterest.category_id.in_(category_ids))))
+    users = rows.order_by(User.id).limit(500).all()
+    return {"items": [tourist_snapshot(db, user) for user in users],
+            "next": users[-1].id if len(users) == 500 else None}
 
 
 @router.post("/tourists", response_model=MeResponse, status_code=status.HTTP_201_CREATED)
@@ -58,6 +71,7 @@ def register_tourist(
         db.add(TouristProfile(user_id=user.id, consent_version=payload.consent_version, consent_at=datetime.now(UTC)))
         db.flush()
         db.add_all(TouristInterest(user_id=user.id, category_id=category) for category in categories)
+        publish_tourist(db, user)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -72,4 +86,4 @@ def get_public_user(user_id: str, db: Session = Depends(get_db)) -> dict:
     user = db.get(User, user_id)
     if user is None:
         raise ApiError(code="not_found", message="Usuário não encontrado.", status_code=404)
-    return {"id": user.id, "country_of_origin": user.country_of_origin, "role": user.role.value}
+    return {"id": user.id, "role": user.role.value, **tourist_snapshot(db, user)}

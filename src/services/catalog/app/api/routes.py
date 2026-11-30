@@ -15,6 +15,7 @@ from shared.audit import record_audit
 from shared.errors import ApiError
 from shared.internal_client import RouteSnapshot
 from shared.messaging import enqueue
+from shared.notifications_client import dispatch
 
 router = APIRouter(tags=["routes"])
 require_admin = require_role("admin")
@@ -111,6 +112,9 @@ def create_route(payload: RouteCreate, claims: dict = Depends(require_admin), db
     db.add(route)
     db.flush()
     record_audit(db, AuditLog, actor_id=claims["sub"], action="create_route", entity="route", entity_id=route.id)
+    if route.is_active:
+        dispatch(db=db, kind="new_route", source_id=route.id, title=route.name,
+                 body=route.description, category_ids=route.category_ids, payload={"route_id": route.id})
     db.commit()
     return _body(route)
 

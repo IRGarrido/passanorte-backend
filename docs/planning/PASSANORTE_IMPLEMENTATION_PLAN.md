@@ -1,12 +1,12 @@
 ---
 document_id: passanorte-implementation-plan
 format_version: "1.0"
-plan_version: "1.3"
+plan_version: "1.4"
 converted_at: "2026-11-23"
 language: pt-BR
 purpose: ai_retrieval_and_implementation_guidance
 status: in_progress
-last_updated: "2026-11-28"
+last_updated: "2026-11-29"
 requirements_baseline: "Matriz 2.0 de 17/11/2026"
 requirements_total: 61
 mvp_requirements: 53
@@ -479,7 +479,7 @@ Registro de backend e evidências: [S5_BACKEND.md](../implementation/S5_BACKEND.
 
 ## SPRINT S6 — Notificações analytics e aceite do sistema principal
 
-- status: planned
+- status: implemented_backend_pending_acceptance
 - etapa: Etapa 2 Implementar serviços faltantes
 - depends_on: S5
 - condicao_de_entrada: Depende de S5. M2 é pré-condição para iniciar o chatbot.
@@ -490,32 +490,32 @@ Registro de backend e evidências: [S5_BACKEND.md](../implementation/S5_BACKEND.
 
 #### TASK S6.1
 
-- status: planned
+- status: implemented_backend_pending_acceptance
 - acao: Preservar RabbitMQ e completar notificações por novos pontos, rotas e eventos de interesse. Sincronizar seleção de interesses, opt-out e tokens de dispositivo. Implementar inbox e adaptador push Android; definir provedor compatível com baixo custo, como FCM, sem tratá-lo como substituto do broker.
 
 #### TASK S6.2
 
-- status: planned
+- status: implemented_backend_pending_acceptance
 - acao: Worker consome fila, persiste entrega e deduplica usuário/evento; retry/backoff, token inválido, DLQ e reprocessamento observáveis. Tolerar duplicata de push no cliente pelo ID da notificação; não prometer exactly-once do provedor externo.
 
 #### TASK S6.3
 
-- status: planned
+- status: implemented_backend_pending_acceptance
 - acao: Corrigir fatos analíticos: cadastros, logins somente de turistas, visitas, créditos e débitos com instante original. Enriquecer país/interesses e coordenadas do ponto por contratos permitidos; nunca usar coordenadas contínuas do turista.
 
 #### TASK S6.4
 
-- status: planned
+- status: implemented_backend_pending_acceptance
 - acao: Dashboard com período configurável, totais conciliados, ranking com desempate estável, heatmap OSM/Leaflet e distribuições de turistas distintos. País soma 100%; múltiplos interesses podem somar mais de 100%. Retirar contagem de listagem como login.
 
 #### TASK S6.5
 
-- status: planned
+- status: implemented_backend_pending_acceptance
 - acao: Verificar JWT/RBAC pela API e a inicialização integrada dos serviços de backend pelo Compose. A integração do painel ao Compose e a homologação dos clientes estão pendentes em P4.
 
 #### TASK S6.6
 
-- status: planned
+- status: implemented_backend_pending_acceptance
 - acao: Executar carga, falhas, backup/restore e auditoria; medir p95 de consultas com 50 usuários simultâneos. Reconciliar todos os RF/RNF do núcleo, atualizar README e registrar aceite M2.
 
 ### Critérios de aceite da sprint
@@ -528,6 +528,8 @@ Registro de backend e evidências: [S5_BACKEND.md](../implementation/S5_BACKEND.
 ### Evidências de conclusão
 
 Evidência de processamento e envio pelo provedor push, conciliação analytics, teste de carga e relatório de homologação do backend M2. A confirmação em aparelho está em P4.
+
+Registro de implementação e evidências: [S6_BACKEND.md](../implementation/S6_BACKEND.md). D07 aprovada pelo usuário: FCM HTTP v1, credencial em arquivo secreto, expiração de tokens em 90 dias e até 5 tentativas com backoff. S6.6 executada, mas M2 não aceito: envio real pendente por ausência de projeto/aparelho; p95 externo de 1.177 ms excedeu 500 ms no ensaio local; clientes permanecem em P4. Versão 1.4 não altera os critérios originais de aceite.
 
 ## SPRINT S7 — Base de conhecimento e recuperação RAG
 
@@ -710,7 +712,7 @@ Estas decisões não impedem planejar o projeto. Devem ser fechadas pelo respons
   - Momento: Na abertura das sprints afetadas
 - **D07**
   - Tema: Push e dispositivos
-  - Decisão a registrar: Escolher adaptador Android de baixo custo, credenciais, retenção de tokens e estratégia de retry. RabbitMQ continua obrigatório. FCM é candidato, não componente já instalado nem garantia permanente de preço.
+  - Decisão aprovada pelo usuário em 2026-11-29: FCM HTTP v1 para Android, credencial por arquivo secreto, desativação de tokens inválidos, expiração após 90 dias sem atualização e até 5 tentativas com backoff antes de fila de falhas/reprocessamento. RabbitMQ permanece obrigatório. Envio real pendente, pois ainda não há projeto Firebase/aparelho. Sem garantia permanente de preço.
   - Momento: Antes de S6
 - **D08**
   - Tema: Hardware e metas do LLM

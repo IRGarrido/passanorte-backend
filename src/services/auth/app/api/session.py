@@ -6,6 +6,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import jwt
 from fastapi import APIRouter, Depends
@@ -15,11 +16,11 @@ from sqlalchemy.orm import Session
 
 from services.auth.app.core.deps import get_db
 from services.auth.app.core.partners import get_partner_lookup
+from services.auth.app.models.access import TouristAccess
 from services.auth.app.models.session import RefreshSession
 from services.auth.app.models.user import User, UserRole
 from services.auth.app.schemas.auth_schemas import LoginRequest, RefreshRequest, TokenResponse
 from shared.errors import ApiError
-from shared.insights_client import notify_access
 from shared.messaging import enqueue
 from shared.security import create_access_token, create_refresh_token, decode_token, verify_password
 
@@ -80,9 +81,10 @@ def login(
         raise ApiError("forbidden", "O perfil de turista não pode acessar o painel.", 403)
     response = _issue(db, user)
     if user.role == UserRole.tourist:
-        enqueue(db, "tourist.login", {"user_id": user.id, "occurred_at": datetime.now(UTC).isoformat()})
-    else:
-        notify_access(user.id, db=db)
+        event_id, occurred_at = str(uuid4()), datetime.now(UTC)
+        db.add(TouristAccess(id=event_id, user_id=user.id, occurred_at=occurred_at))
+        enqueue(db, "tourist.login", {"event_id": event_id, "user_id": user.id,
+                                      "occurred_at": occurred_at.isoformat()})
     db.commit()
     return response
 
