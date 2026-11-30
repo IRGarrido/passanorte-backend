@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from hmac import compare_digest
 from typing import Any
@@ -33,6 +33,7 @@ def create_app(
     routers: list[APIRouter] | None = None,
     consumers: list[messaging.ConsumerSpec] | None = None,
     development_routers: list[APIRouter] | None = None,
+    workers: list[Callable[[], Coroutine]] | None = None,
 ) -> FastAPI:
     """Create a service with APIRouter instances and validated settings.
 
@@ -46,12 +47,18 @@ def create_app(
         settings = validate_service(service_name)
         messaging.configure(settings.rabbitmq_url.get_secret_value(), service_name)
         relay = None
+        tasks = []
         if settings.app_env != "test":
+            tasks = [asyncio.create_task(factory()) for factory in workers or []]
             messaging.start_consumers(consumers or [])
             relay = asyncio.create_task(messaging.relay(service_name))
         try:
             yield
         finally:
+            for task in tasks:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
             if relay is not None:
                 relay.cancel()
                 with suppress(asyncio.CancelledError):

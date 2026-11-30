@@ -24,11 +24,11 @@ def client(db_session):
 
 
 def test_us5_dashboard_five_views(client, db_session):
-    from services.insights.app.core import handlers
+    from services.insights.app.core import projections as handlers
 
     # acesso do turista no login/listagem propagado ao insights (D-05, RF07)
-    handlers.ingest_access(db_session, {"user_id": "u1", "client": "mobile"})
-    handlers.ingest_access(db_session, {"user_id": "u2", "client": "web"})
+    handlers.login(db_session, {"user_id": "u1", "occurred_at": datetime.now(UTC).isoformat()})
+    handlers.login(db_session, {"user_id": "u2", "occurred_at": datetime.now(UTC).isoformat()})
 
     # fatos de visita com snapshot de país/interesses (LGPD, RNF08)
     now = datetime.now(UTC)
@@ -37,12 +37,12 @@ def test_us5_dashboard_five_views(client, db_session):
         ("u2", "spot-a", "Portugal", ["cultura", "natureza"]),
         ("u3", "spot-b", "Brasil", ["natureza"]),
     ]:
-        handlers.ingest_visit_fact(
+        handlers.visit(
             db_session,
             {
                 "user_id": user,
                 "tourist_spot_id": spot,
-                "region_hint": "Centro",
+                "latitude": -3.1, "longitude": -60,
                 "occurred_at": (now - timedelta(days=1)).isoformat(),
                 "country_of_origin": country,
                 "interests": interests,
@@ -55,7 +55,7 @@ def test_us5_dashboard_five_views(client, db_session):
     tourist = {"Authorization": f"Bearer {tourist_token}"}
 
     # RF06: mapa de calor
-    heatmap = client.get("/api/v1/heatmap", headers=admin).json()
+    heatmap = client.get("/api/v1/heatmap?period=all", headers=admin).json()
     assert {r["tourist_spot_id"]: r["visit_count"] for r in heatmap["items"]} == {"spot-a": 2, "spot-b": 1}
 
     # RF07: contador de acessos
@@ -67,15 +67,15 @@ def test_us5_dashboard_five_views(client, db_session):
     assert ranking["items"][0]["tourist_spot_id"] == "spot-a"
 
     # RF09/RF10: distribuições por país e interesses
-    countries = client.get("/api/v1/distributions/country-of-origin", headers=admin).json()
+    countries = client.get("/api/v1/distributions/country-of-origin?period=all", headers=admin).json()
     dist = {r["country_of_origin"]: r["count"] for r in countries["items"]}
     assert dist == {"Brasil": 2, "Portugal": 1}
 
-    interests = client.get("/api/v1/distributions/interests", headers=admin).json()
+    interests = client.get("/api/v1/distributions/interests?period=all", headers=admin).json()
     dist = {r["interest"]: r["count"] for r in interests["items"]}
     assert dist["cultura"] == 2
     assert dist["natureza"] == 2
 
     # RF03: apenas admin acessa o dashboard
-    assert client.get("/api/v1/heatmap", headers=tourist).status_code == 403
-    assert client.get("/api/v1/heatmap").status_code == 401
+    assert client.get("/api/v1/heatmap?period=all", headers=tourist).status_code == 403
+    assert client.get("/api/v1/heatmap?period=all").status_code == 401

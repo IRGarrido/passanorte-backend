@@ -1,0 +1,20 @@
+{
+  "timestamp": "2026-11-29T23:46:41.436713+00:00",
+  "clients": 50,
+  "authenticated_identities": 1,
+  "endpoint": "/api/v1/dashboard/summary?period=all",
+  "samples": 50,
+  "generator": "httpx.AsyncClient / asyncio.gather",
+  "connections": "reused HTTPS connections",
+  "cold_p95_ms": 1458.9243000009446,
+  "cold_successes": 0,
+  "upstream_p95_ms": 7,
+  "p50_ms": 630.5675499988865,
+  "p95_ms": 947.2806000012497,
+  "max_ms": 990.2782999997726,
+  "successes": 0,
+  "dataset": {
+    "message": "An invalid response was received from the upstream server",
+    "request_id": "4f88c3703ef947493b87b956bd3b922a"
+  }
+}

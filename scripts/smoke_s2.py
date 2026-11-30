@@ -46,13 +46,14 @@ def main() -> None:
                 assert isinstance(result.json()["items"], list)
             assert client.get("/api/v1/employees", headers=authorization).status_code == 404
         for path in ("balance", "coupons"):
-            assert client.get(f"/api/v1/me/{path}").status_code == 401
-            response = client.get(f"/api/v1/me/{path}", headers=authorization)
-            if path == "balance" and response.status_code == 403:
-                assert response.json()["error"]["code"] == "forbidden"
-            else:
-                assert response.status_code == 404 and response.json()["detail"] == "Not Found"
-    print("Kong, TLS, Swagger, JWT and S2 route reservation checks passed.")
+            endpoint = f"/api/v1/me/{path}"
+            response = client.get(endpoint)
+            assert response.status_code == 401, f"{endpoint}: expected anonymous 401, got {response.status_code}"
+            # S4/S5 implemented both routes for tourists; administrators must be denied.
+            response = client.get(endpoint, headers=authorization)
+            assert response.status_code == 403, f"{endpoint}: expected admin 403, got {response.status_code}"
+            assert response.json()["error"]["code"] == "forbidden", f"{endpoint}: expected forbidden error"
+    print("Kong, TLS, Swagger, JWT and tourist-route RBAC checks passed.")
     if args.s3:
         print("S3 catalog seed and admin gateway routes passed.")
 

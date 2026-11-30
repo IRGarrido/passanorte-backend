@@ -34,7 +34,7 @@ def run(domain: str, metadata: MetaData) -> None:
         connection.execute(text(
             f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{domain}" TO {runtime}'
         ))
-        for table in ("alembic_version", "audit_logs", "ledger"):
+        for table in ("alembic_version", "audit_logs", "ledger", "tourist_accesses"):
             if connection.scalar(text("SELECT to_regclass(:name)"), {"name": f"{domain}.{table}"}):
                 privileges = "ALL" if table == "alembic_version" else "UPDATE, DELETE, TRUNCATE"
                 connection.execute(text(f'REVOKE {privileges} ON "{domain}"."{table}" FROM {runtime}'))

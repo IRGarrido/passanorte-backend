@@ -196,7 +196,8 @@ services:
     environment:
       <<: *environment
       DATABASE_URL_FILE: /run/secrets/database_insights
-    secrets: [database_insights, rabbit_url]
+      INTERNAL_API_TOKEN_FILE: /run/secrets/internal_api_token
+    secrets: [database_insights, rabbit_url, internal_api_token]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/ready')"]
       interval: 10s
@@ -210,7 +211,10 @@ services:
     environment:
       <<: *environment
       DATABASE_URL_FILE: /run/secrets/database_notifications
-    secrets: [database_notifications, rabbit_url]
+      NOTIFICATION_TOKEN_KEY_FILE: /run/secrets/notification_token_key
+      INTERNAL_API_TOKEN_FILE: /run/secrets/internal_api_token
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-disabled}
+    secrets: [database_notifications, rabbit_url, notification_token_key, internal_api_token]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8006/ready')"]
       interval: 10s
@@ -298,6 +302,8 @@ volumes:
   rabbitmqdata:
 
 secrets:
+  notification_token_key:
+    file: ${SECRETS_DIR:-./secrets}/notification-token.key
   postgres_password:
     file: ${SECRETS_DIR:-./secrets}/postgres-password
   rabbit_password:
