@@ -13,6 +13,8 @@ O núcleo funcional das **sprints S1–S6 está implementado**, sem depender do 
 - Inbox, notificações por interesse, opt-out e push FCM com retry e reprocessamento auditado.
 - Indicadores por período, ranking, heatmap e distribuições de turistas distintos por país e interesses.
 
+[S6 — notificações, push FCM e analytics: operação, testes e pendências de aceite](docs/implementation/S6_BACKEND.md)
+
 ## Primeiro uso local
 
 Pré-requisitos: **Git, uv e Docker com Compose v2**. No Windows, inicie o Docker Desktop com contêineres Linux. Após clonar o repositório, execute na raiz:
