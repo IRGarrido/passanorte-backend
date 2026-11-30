@@ -71,10 +71,16 @@ def main() -> None:
     stage = parser.add_mutually_exclusive_group()
     stage.add_argument("--add-s2", action="store_true", help="Extend an existing S1 secret directory")
     stage.add_argument("--add-s4", action="store_true", help="Add the S4 reward-signing credential")
+    stage.add_argument("--add-s6", action="store_true", help="Add device token encryption for S6")
     args = parser.parse_args()
     root = args.directory
     s4 = {"rewards-signing-key": secrets.token_urlsafe(48).encode()}
-    if args.add_s4:
+    s6 = {"notification-token.key": Fernet.generate_key()}
+    if args.add_s6:
+        if not root.is_dir():
+            parser.error("--add-s6 requires the existing secrets directory")
+        files = s6
+    elif args.add_s4:
         if not root.is_dir():
             parser.error("--add-s4 requires the existing secrets directory")
         files = s4
@@ -87,7 +93,7 @@ def main() -> None:
             parser.error("Destination already exists")
         root.mkdir(mode=0o700, parents=True)
         (root / "public").mkdir(mode=0o755)
-        files = {**s1_secrets(), **s2_secrets(), **s4}
+        files = {**s1_secrets(), **s2_secrets(), **s4, **s6}
     if any((root / name).exists() for name in files):
         parser.error("An output secret already exists")
     for name, value in files.items():

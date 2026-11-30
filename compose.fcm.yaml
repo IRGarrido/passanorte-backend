@@ -1,0 +1,11 @@
+# Opt-in real Android push: docker compose -f compose.yaml -f compose.fcm.yaml up -d --build
+services:
+  notifications:
+    environment:
+      PUSH_PROVIDER: fcm
+      FCM_CREDENTIALS_FILE: /run/secrets/fcm_credentials
+    secrets:
+      - fcm_credentials
+secrets:
+  fcm_credentials:
+    file: ${FCM_CREDENTIALS_PATH:?Set FCM_CREDENTIALS_PATH to the service account JSON file}

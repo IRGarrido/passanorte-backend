@@ -1,0 +1,20 @@
+{
+  "timestamp": "2026-11-29T18:48:58.307833+00:00",
+  "clients": 50,
+  "authenticated_identities": 1,
+  "endpoint": "/api/v1/dashboard/summary?period=all",
+  "samples": 50,
+  "p50_ms": 4480.507400000306,
+  "p95_ms": 4684.041400000297,
+  "max_ms": 4697.231699999975,
+  "successes": 50,
+  "dataset": {
+    "from": "1970-01-01T04:00:00Z",
+    "to": "2026-11-29T18:48:58.317395Z",
+    "registered_tourists": 62,
+    "tourist_logins": 62,
+    "validated_visits": 61,
+    "guarana_credited": 65,
+    "guarana_spent": 10
+  }
+}

@@ -87,7 +87,7 @@ def validate_service(service: str) -> Settings:
     settings = Settings.load()
     verification_keys()
     if settings.app_env != "test":
-        if service in {"auth", "benefits", "catalog", "gamification"}:
+        if service in {"auth", "benefits", "catalog", "gamification", "insights", "notifications"}:
             secret("INTERNAL_API_TOKEN")
         if service in {"benefits", "gamification"} and len(secret("REWARDS_SIGNING_KEY").encode()) < 32:
             raise ConfigurationError("REWARDS_SIGNING_KEY must have at least 32 bytes")

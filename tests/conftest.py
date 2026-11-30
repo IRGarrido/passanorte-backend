@@ -57,6 +57,8 @@ os.environ.pop("REWARDS_SIGNING_KEY_FILE", None)
 os.environ["REWARDS_SIGNING_KEY"] = secrets.token_urlsafe(48)
 os.environ["PII_HMAC_KEY"] = secrets.token_urlsafe(48)
 os.environ["PII_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
+os.environ.pop("NOTIFICATION_TOKEN_KEY_FILE", None)
+os.environ["NOTIFICATION_TOKEN_KEY"] = Fernet.generate_key().decode()
 
 
 from sqlalchemy import Engine, create_engine  # noqa: E402
@@ -127,18 +129,21 @@ def replay(events: list[dict[str, Any]]) -> Callable[..., None]:
 
 def _deliver(service: str, db: Session, event: dict[str, Any]) -> bool:
     if service == "insights":
-        from services.insights.app.core import handlers as insights_handlers
-
+        from services.insights.app.core import projections
+        mapping = {"tourist.profile.changed": projections.profile, "guarana.credited": projections.credit,
+                   "guarana.debited": projections.debit, "coupon.redeemed": projections.coupon_redeemed,
+                   "coupon.validated": projections.coupon_validated, "tourist.login": projections.login}
+        if event["type"] in mapping:
+            mapping[event["type"]](db, event["data"])
+            return True
         if event["type"] == "visit.validated":
-            insights_handlers.ingest_visit_fact(db, event["data"])
-            return True
-        if event["type"] == "access.registered":
-            insights_handlers.ingest_access(db, event["data"])
-            return True
-        if event["type"] == "tourist.login":
-            insights_handlers.ingest_tourist_login(db, event["data"])
+            projections.visit(db, event["data"])
             return True
     elif service == "notifications":
+        from services.notifications.app.core.preferences import sync_profile
+        if event["type"] == "tourist.profile.changed":
+            sync_profile(db, event["data"])
+            return True
         from services.notifications.app.core import dispatcher
 
         if event["type"] == "notification.dispatch":
@@ -220,3 +225,24 @@ def connect_route_services(db_session, internal_headers):
         return catalog, gamification
 
     return connect
+
+
+@pytest.fixture
+def notification_audience(db_session, monkeypatch):
+    """Auth contract seam; integration smoke exercises the actual HTTP service."""
+    from services.notifications.app.models.notification import NotificationSubscription
+    from services.notifications.app.models.push import Preference
+
+    def profile(user):
+        row = db_session.get(Preference, user)
+        return {"user_id": user, "version": row.interests_version if row else 0, "is_active": True,
+                "category_ids": [r.category_id for r in db_session.query(NotificationSubscription)
+                                 .filter(NotificationSubscription.user_id == user)]}
+
+    def audience(categories):
+        users = {r.user_id for r in db_session.query(NotificationSubscription)
+                 .filter(NotificationSubscription.category_id.in_(categories))}
+        return [profile(user) for user in users]
+
+    monkeypatch.setattr("services.notifications.app.core.dispatcher.audience", audience)
+    monkeypatch.setattr("services.notifications.app.core.push_worker.current_profile", profile)

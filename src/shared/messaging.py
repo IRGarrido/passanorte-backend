@@ -296,6 +296,8 @@ async def _supervisor() -> None:
                 # Retain S5 events durably until the S6 projections are deployed.
                 ("insights", "guarana.debited"), ("insights", "coupon.redeemed"),
                 ("insights", "coupon.validated"),
+                ("insights", "guarana.credited"), ("insights", "tourist.profile.changed"),
+                ("notifications", "tourist.profile.changed"),
             ):
                 await _declare_queue(channel, f"passanorte.{consumer}.{routing_key}", routing_key)
             for spec in _state.consumers:
