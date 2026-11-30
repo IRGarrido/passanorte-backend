@@ -27,7 +27,6 @@ from services.catalog.app.schemas.catalog_schemas import (
     TouristSpotOut,
 )
 from shared.errors import ApiError
-from shared.insights_client import notify_access
 from shared.settings import Settings
 
 router = APIRouter(tags=["tourist-spots"])
@@ -111,8 +110,6 @@ def list_spots(
     if claims_user:
         if claims_user["role"] == "tourist" and interests is None:
             preferred = interest_lookup(claims_user["sub"])
-        notify_access(claims_user["sub"], db=db)
-        db.commit()  # RF07: acesso registrado no insights (D-05)
     if status:
         query = query.filter(TouristSpot.status == status)
     if q:

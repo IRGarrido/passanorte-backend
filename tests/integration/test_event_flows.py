@@ -36,6 +36,8 @@ def test_propagator_publishes_visit_validated(events):
 
 
 def test_visit_validated_replayed_ingests_fact(events, replay, db_session):
+    from services.insights.app.core.projections import profile
+    profile(db_session, {"user_id": "u1", "version": 0, "country_of_origin": "Brasil", "category_ids": []})
     propagate = get_propagator()
     propagate({"user_id": "u1", "tourist_spot_id": "spot-a", "occurred_at": datetime.now(UTC).isoformat()})
 

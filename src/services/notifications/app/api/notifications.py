@@ -21,18 +21,14 @@ class SubscriptionsUpdate(BaseModel):
     category_ids: list[str]
 
 
-@router.put("/subscriptions")
+@router.put("/subscriptions", deprecated=True)
 def replace_subscriptions(
     payload: SubscriptionsUpdate,
     claims: dict = Depends(require_tourist),
     db: Session = Depends(get_db),
 ) -> dict:
     """Substitui inscrições por interesse (RF37)."""
-    db.query(NotificationSubscription).filter(NotificationSubscription.user_id == claims["sub"]).delete()
-    for category_id in dict.fromkeys(payload.category_ids):  # sem duplicatas
-        db.add(NotificationSubscription(user_id=claims["sub"], category_id=category_id))
-    db.commit()
-    return {"category_ids": payload.category_ids}
+    raise ApiError("interests_owned_by_auth", "Atualize interesses em PUT /api/v1/me/interests.", 410)
 
 
 @router.get("/subscriptions")

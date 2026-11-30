@@ -27,6 +27,8 @@ flowchart TD
 
 [Contrato, migração e evidências da S5 — cupons e validação por parceiro](docs/implementation/S5_BACKEND.md)
 
+[S6 — notificações, push FCM e analytics: operação, testes e pendências de aceite](docs/implementation/S6_BACKEND.md)
+
 ## Primeiro uso local
 
 Pré-requisitos: Docker com Compose v2 e uv. No Windows, inicie Docker Desktop em modo Linux.

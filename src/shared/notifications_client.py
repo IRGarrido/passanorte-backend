@@ -26,18 +26,9 @@ def dispatch(
     payload: dict | None = None,
     db: Session | None = None,
 ) -> None:
-    """Publica um evento `notification.dispatch` por alvo (idempotente no consumer)."""
-    targets: list[str | None] = list(category_ids) if category_ids else [None]
-    for category_id in targets:
-        message: dict = {
-            "kind": kind,
-            "source_id": source_id,
-            "title": title,
-            "body": body,
-            "payload": payload,
-        }
-        if category_id is not None:
-            message["category_id"] = category_id
-        if user_ids:
-            message["user_ids"] = user_ids
-        messaging.enqueue(db, "notification.dispatch", message)
+    """Persist one content intent with all categories; consumers deduplicate per user/source."""
+    message: dict = {"kind": kind, "source_id": source_id, "title": title, "body": body,
+                     "payload": payload, "category_ids": sorted(set(category_ids or []))}
+    if user_ids:
+        message["user_ids"] = user_ids
+    messaging.enqueue(db, "notification.dispatch", message)

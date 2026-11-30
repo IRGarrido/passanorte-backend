@@ -11,6 +11,7 @@ from services.benefits.app.api.partners import get_db
 from services.benefits.app.models import LedgerEntry
 from services.benefits.app.models.ledger import Wallet
 from shared.errors import ApiError
+from shared.messaging import enqueue
 from shared.rbac import require_role
 from shared.rewards import RewardOperation, RewardReceipt, SignedRewards, verify_rewards
 
@@ -51,8 +52,13 @@ def apply_rewards(db: Session, payload: dict) -> RewardReceipt:
     db.execute(insert(Wallet).values(tourist_id=rewards.user_id).on_conflict_do_nothing())
     db.scalar(select(Wallet).where(Wallet.tourist_id == rewards.user_id).with_for_update())
     for credit in rewards.credits:
-        db.execute(insert(LedgerEntry).values(id=str(uuid4()), tourist_id=rewards.user_id, **credit.model_dump())
-                   .on_conflict_do_nothing(index_elements=["source_type", "source_id"]))
+        ledger_id = str(uuid4())
+        inserted = db.scalar(insert(LedgerEntry).values(
+            id=ledger_id, tourist_id=rewards.user_id, **credit.model_dump(),
+        ).on_conflict_do_nothing(index_elements=["source_type", "source_id"]).returning(LedgerEntry.id))
+        if inserted:
+            enqueue(db, "guarana.credited", {"ledger_id": ledger_id, "user_id": rewards.user_id,
+                    "amount": credit.amount, "occurred_at": credit.occurred_at.isoformat()})
     receipt = _receipt(db, rewards)
     if not receipt.confirmed:
         raise ApiError("reward_conflict", "Origem de crédito inconsistente.", 409)

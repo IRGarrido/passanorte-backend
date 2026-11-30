@@ -55,6 +55,7 @@ class TouristProfile(Base):
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), primary_key=True)
     consent_version: Mapped[str | None] = mapped_column(String(40))
     consent_at: Mapped[object | None] = mapped_column(DateTime(timezone=True))
+    interests_version: Mapped[int] = mapped_column(default=0)
 
 
 class TouristInterest(Base):
