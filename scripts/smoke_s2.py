@@ -40,11 +40,10 @@ def main() -> None:
         if args.s3:
             names = {entry["name"] for entry in response.json()["items"]}
             assert {"Lazer", "Cultura", "Gastronomia"} <= names
-            for path in ("partners", "panel/users", "admin/events", "admin/tourist-spots"):
+            for path in ("partners", "panel/users", "admin/events", "admin/tourist-spots", "employees"):
                 assert client.get(f"/api/v1/{path}").status_code == 401
                 result = client.get(f"/api/v1/{path}", headers=authorization).raise_for_status()
                 assert isinstance(result.json()["items"], list)
-            assert client.get("/api/v1/employees", headers=authorization).status_code == 404
         for path in ("balance", "coupons"):
             endpoint = f"/api/v1/me/{path}"
             response = client.get(endpoint)
