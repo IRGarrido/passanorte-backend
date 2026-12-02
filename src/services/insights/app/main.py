@@ -2,8 +2,8 @@
 
 from fastapi import FastAPI
 
-from services.insights.app.api import dashboard
-from services.insights.app.core import projections
+from services.insights.app.api import dashboard, panel_dashboard
+from services.insights.app.core import handlers
 from shared.app import create_app
 from shared.messaging import ConsumerSpec
 
@@ -12,7 +12,7 @@ def create_test_app() -> FastAPI:
     """App completo para testes de contrato (dependências sobrescritáveis)."""
     return create_app(
         "insights",
-        routers=[dashboard.router],
+        routers=[dashboard.router, panel_dashboard.router],
         consumers=[
             ConsumerSpec(
                 service="insights", routing_key="visit.validated",

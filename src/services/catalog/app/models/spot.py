@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Boolean,
@@ -23,6 +23,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from services.catalog.app.db import Base
+
+
+def _now():
+    return datetime.now(UTC)
 
 
 class SpotStatus(str, enum.Enum):
@@ -57,6 +61,9 @@ class TouristSpot(Base):
     )
     tolerance_radius_m: Mapped[int | None] = mapped_column(Integer)
     is_removed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Exposição do painel (createdAt/updatedAt do contrato SpotView)
+    created_at: Mapped[object] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[object] = mapped_column(DateTime, default=_now, onupdate=_now)
 
     categories: Mapped[list[SpotCategory]] = relationship(back_populates="spot")
     schedule: Mapped[list[OpeningSchedule]] = relationship(back_populates="spot")

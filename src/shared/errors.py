@@ -7,6 +7,8 @@ exposto ao cliente.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -18,7 +20,7 @@ from shared.logging import get_request_id
 class ApiError(Exception):
     """Erro de domínio com corpo padronizado."""
 
-    def __init__(self, code: str, message: str, status_code: int, details: dict | None = None) -> None:
+    def __init__(self, code: str, message: str, status_code: int, details: Any = None) -> None:
         self.code = code
         self.message = message
         self.status_code = status_code
@@ -38,6 +40,15 @@ def _response(status_code: int, body: dict) -> JSONResponse:
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
+        return _response(exc.status_code, exc.to_body())
+
+    # Corpo unificado do painel ({"errorCode", "message", "details"}) — a
+    # exceção sobrescreve ApiError.to_body, mas exige handler próprio porque
+    # o handler acima casa primeiro por herança (ordem de registro).
+    from shared.panel_contracts import PanelApiError  # noqa: PLC0415
+
+    @app.exception_handler(PanelApiError)
+    async def _panel_error(_: Request, exc: PanelApiError) -> JSONResponse:
         return _response(exc.status_code, exc.to_body())
 
     @app.exception_handler(RequestValidationError)

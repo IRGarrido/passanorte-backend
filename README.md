@@ -15,6 +15,8 @@ O núcleo funcional das **sprints S1–S6 está implementado**, sem depender do 
 
 [S6 — notificações, push FCM e analytics: operação, testes e pendências de aceite](docs/implementation/S6_BACKEND.md)
 
+[Integração do painel web com os serviços](docs/implementation/PANEL_FRONTEND_INTEGRATION.md)
+
 ## Primeiro uso local
 
 Pré-requisitos: **Git, uv e Docker com Compose v2**. No Windows, inicie o Docker Desktop com contêineres Linux. Após clonar o repositório, execute na raiz:

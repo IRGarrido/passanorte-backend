@@ -72,15 +72,33 @@ def _hide_spot_from_routes(db: Session, spot_id: str) -> None:
 
 
 class TouristSpotCreate(BaseModel):
+    """Duas formas aceitas no mesmo endpoint:
+    - pública/legada: ``category_ids`` + ``address`` obrigatório;
+    - painel (SPE-03): ``categories`` (chaves do catálogo), ``status``
+      opcional e ``schedule`` (weekday/opensAt/closesAt) obrigatório."""
+
     name: str = Field(min_length=1, max_length=255)
     description: str = Field(min_length=1, max_length=2000)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
-    address: str = Field(min_length=1, max_length=500)
+    address: str | None = Field(default=None, min_length=1, max_length=500)
     image_url: HttpUrl | None = None
     duration_minutes: int | None = Field(default=None, gt=0)
-    category_ids: list[str] = Field(min_length=1, max_length=100)
+    category_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
+    # Forma do painel:
+    categories: list[str] | None = None
+    status: str | None = None
+    schedule: list[dict] | None = None
     tolerance_radius_m: int | None = Field(default=None, ge=1)
+    toleranceRadiusM: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _validate_shape(self) -> TouristSpotCreate:
+        panel = self.categories is not None or self.schedule is not None
+        legacy = self.category_ids is not None
+        if panel == legacy:
+            raise ValueError("Informe exatamente uma forma: category_ids (pública) ou categories+schedule (painel).")
+        return self
 
 
 class TouristSpotUpdate(BaseModel):
@@ -92,7 +110,12 @@ class TouristSpotUpdate(BaseModel):
     image_url: HttpUrl | None = None
     duration_minutes: int | None = Field(default=None, gt=0)
     category_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
+    # Forma do painel (parcial):
+    categories: list[str] | None = None
+    schedule: list[dict] | None = None
+    status: str | None = None
     tolerance_radius_m: int | None = Field(default=None, ge=1)
+    toleranceRadiusM: int | None = Field(default=None, ge=1)
 
 
 class StatusUpdate(BaseModel):
@@ -143,20 +166,61 @@ def valid_categories(db: Session, category_ids: list[str]) -> list[str]:
     return ids
 
 
+def _resolve_spot_any(db: Session, spot_id: str) -> TouristSpot | None:
+    """Resolve o ponto por id numérico do painel ou UUID público."""
+    try:
+        spot_n = int(spot_id)
+    except ValueError:
+        return _spot_query(db).filter(TouristSpot.id == spot_id).first()
+    from services.catalog.app.api.panel_adapter import resolve_spot  # noqa: PLC0415
+
+    try:
+        return resolve_spot(db, spot_n)
+    except ApiError:
+        return None
+
+
+def _as_status(value: str) -> SpotStatus:
+    """Aceita o snake_case público e o camelCase do painel."""
+    try:
+        return SpotStatus(value)
+    except ValueError:
+        from services.catalog.app.api.panel_adapter import resolve_status_camel  # noqa: PLC0415
+
+        return resolve_status_camel(value)
+
+
+def _panel_not_found(db: Session, *, message: str = "Ponto turístico não encontrado."):
+    return ApiError(code="not_found", message=message, status_code=404)
+
+
 @router.post("/tourist-spots", status_code=status.HTTP_201_CREATED)
 def create_spot(
     payload: TouristSpotCreate,
     claims: dict = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    categories = valid_categories(db, payload.category_ids)
+    panel_body = payload.categories is not None
+    panel_keys: list[str] = payload.categories or []
+    if panel_body:
+        from services.catalog.app.api.panel_adapter import apply_schedule_entries, resolve_status_camel  # noqa: PLC0415
+
+        categories = _panel_category_ids(db, panel_keys)
+        incoming_status = resolve_status_camel(payload.status or "open")
+    else:
+        if payload.category_ids is None:
+            raise ApiError("invalid_categories", "Selecione ao menos uma categoria ativa.", 422)
+        categories = valid_categories(db, payload.category_ids)
+        incoming_status = SpotStatus.open
+    tolerance_radius_m = (payload.tolerance_radius_m if payload.tolerance_radius_m is not None
+                          else payload.toleranceRadiusM)
     spot = TouristSpot(
         name=payload.name,
         description=payload.description,
         latitude=payload.latitude,
         longitude=payload.longitude,
-        tolerance_radius_m=payload.tolerance_radius_m,
-        status=SpotStatus.open,
+        tolerance_radius_m=tolerance_radius_m,
+        status=incoming_status,
         address=payload.address,
         image_url=str(payload.image_url) if payload.image_url else None,
         duration_minutes=payload.duration_minutes,
@@ -165,6 +229,12 @@ def create_spot(
     db.flush()
     for category_id in categories:
         db.add(SpotCategory(spot_id=spot.id, category_id=category_id))
+    if panel_body and payload.schedule is not None:
+        from services.catalog.app.api.panel_adapter import apply_schedule_entries  # noqa: PLC0415
+
+        if not payload.schedule:
+            raise ApiError("invalid_schedule", "Informe ao menos uma janela de funcionamento.", 422)
+        apply_schedule_entries(db, spot, payload.schedule)
     record_audit(db, AuditLog, actor_id=claims["sub"], action="create_spot",
                  entity="tourist_spot", entity_id=spot.id, payload={"name": payload.name})
     log_event(logging.getLogger("catalog"), "spot_created", spot_id=spot.id, actor_id=claims["sub"])
@@ -174,7 +244,17 @@ def create_spot(
                  category_ids=categories, payload={"tourist_spot_id": spot.id})
     _index_spot(db, spot)
     db.commit()
+    if panel_body:
+        from services.catalog.app.api.panel_adapter import panel_spot_view  # noqa: PLC0415
+
+        return panel_spot_view(db, spot)
     return {"id": spot.id, "name": spot.name, "status": spot.status.value}
+
+
+def _panel_category_ids(db: Session, categories: list[str]) -> list[str]:
+    from services.catalog.app.api.panel_adapter import _resolve_categories  # noqa: PLC0415
+
+    return _resolve_categories(db, categories)
 
 
 @router.patch("/tourist-spots/{spot_id}")
@@ -184,9 +264,13 @@ def update_spot(
     claims: dict = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    spot = _spot_query(db).filter(TouristSpot.id == spot_id).first()
+    spot = _resolve_spot_any(db, spot_id)
     if spot is None:
         raise ApiError(code="not_found", message="Ponto turístico não encontrado.", status_code=404)
+    panel_fields = {"categories", "schedule", "status", "toleranceRadiusM"}
+    panel_body = bool(set(payload.model_fields_set) & panel_fields)
+    if payload.status is not None:
+        _status_transition(db, spot, payload.status)
     for field in ("name", "description", "latitude", "longitude", "address"):
         value = getattr(payload, field, None)
         if value is not None:
@@ -195,28 +279,55 @@ def update_spot(
         if field in payload.model_fields_set:
             value = getattr(payload, field)
             setattr(spot, field, str(value) if field == "image_url" and value else value)
+    if "toleranceRadiusM" in payload.model_fields_set:
+        spot.tolerance_radius_m = payload.toleranceRadiusM
     if payload.category_ids is not None:
         categories = valid_categories(db, payload.category_ids)
-        db.query(SpotCategory).filter(SpotCategory.spot_id == spot_id).delete()
+        db.query(SpotCategory).filter(SpotCategory.spot_id == spot.id).delete()
         for category_id in categories:
-            db.add(SpotCategory(spot_id=spot_id, category_id=category_id))
+            db.add(SpotCategory(spot_id=spot.id, category_id=category_id))
+    if payload.categories is not None:
+        categories = _panel_category_ids(db, list(payload.categories))
+        db.query(SpotCategory).filter(SpotCategory.spot_id == spot.id).delete()
+        for category_id in categories:
+            db.add(SpotCategory(spot_id=spot.id, category_id=category_id))
+    if payload.schedule is not None:
+        if not payload.schedule:
+            raise ApiError("invalid_schedule", "Informe ao menos uma janela de funcionamento.", 422)
+        from services.catalog.app.api.panel_adapter import apply_schedule_entries  # noqa: PLC0415
+
+        apply_schedule_entries(db, spot, payload.schedule)
     record_audit(db, AuditLog, actor_id=claims["sub"], action="update_spot",
-                 entity="tourist_spot", entity_id=spot_id)
+                 entity="tourist_spot", entity_id=spot.id)
     _index_spot(db, spot)
     db.commit()
+    if panel_body:
+        from services.catalog.app.api.panel_adapter import panel_spot_view  # noqa: PLC0415
+
+        return panel_spot_view(db, spot)
     return {"id": spot.id, "name": spot.name, "status": spot.status.value}
+
+
+def _status_transition(db: Session, spot: TouristSpot, value: str) -> None:
+    if spot.status == SpotStatus.permanently_closed:
+        raise ApiError(
+            code="invalid_status_transition",
+            message="Ponto fechado permanentemente não pode mudar de status.",
+            status_code=409,
+        )
+    spot.status = _as_status(value)
 
 
 @router.delete("/tourist-spots/{spot_id}", status_code=204)
 def remove_spot(spot_id: str, claims: dict = Depends(require_admin), db: Session = Depends(get_db)) -> None:
     """Remoção lógica (RF12): rotas ativas não quebram (edge case da spec)."""
-    spot = _spot_query(db).filter(TouristSpot.id == spot_id).with_for_update().first()
+    spot = _resolve_spot_any(db, spot_id)
     if spot is None:
         raise ApiError(code="not_found", message="Ponto turístico não encontrado.", status_code=404)
     spot.is_removed = True
     _hide_spot_from_routes(db, spot.id)
     record_audit(db, AuditLog, actor_id=claims["sub"], action="remove_spot",
-                 entity="tourist_spot", entity_id=spot_id)
+                 entity="tourist_spot", entity_id=spot.id)
     _index_spot(db, spot, operation="delete")
     db.commit()
 
