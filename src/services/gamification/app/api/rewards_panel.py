@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+from services.gamification.app.models.route import Prize
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,7 +37,6 @@ from services.gamification.app.models.enrollment import (
     RedeemCode,
     RouteEnrollment,
 )
-from services.gamification.app.models.route import Prize
 from shared.audit import record_audit
 from shared.errors import ApiError
 from shared.panel_contracts import (
