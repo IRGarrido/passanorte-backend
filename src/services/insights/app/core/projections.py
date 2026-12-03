@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from services.insights.app.models.economy import CouponFact, EconomicFact, TouristDimension
-from services.insights.app.models.facts import TouristLogin, VisitFact
+from services.insights.app.models.facts import AccessLog, TouristLogin, VisitFact
 from shared.internal_client import call_internal
 from shared.projections import insert_once, timestamp
 
@@ -64,6 +64,11 @@ def login(db: Session, payload: dict) -> None:
     identity = payload.get("event_id") or str(uuid5(NAMESPACE_URL,
         f"login:{payload['user_id']}:{instant.isoformat()}"))
     insert_once(db, TouristLogin, {"id": identity, "user_id": payload["user_id"], "occurred_at": instant}, ["id"])
+
+
+def access(db: Session, payload: dict) -> None:
+    """Registro de acesso à aplicação (RF07): evento `access.registered`."""
+    db.add(AccessLog(user_id=payload["user_id"], client=payload.get("client")))
 
 
 def credit(db: Session, payload: dict) -> None:
