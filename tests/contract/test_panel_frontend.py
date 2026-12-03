@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from services.gamification.app.models.route import Prize  # noqa: E402
 
 from services.auth.app.core import deps as auth_deps  # noqa: E402
 from services.auth.app.main import create_test_app as auth_factory  # noqa: E402
@@ -29,6 +28,7 @@ from services.gamification.app.models.enrollment import (  # noqa: E402
     RedeemCode,
     RouteEnrollment,
 )
+from services.gamification.app.models.route import Prize  # noqa: E402
 from services.insights.app.core import deps as insights_deps  # noqa: E402
 from services.insights.app.main import create_test_app as insights_factory  # noqa: E402
 from services.insights.app.models.facts import AccessLog, VisitFact  # noqa: E402
