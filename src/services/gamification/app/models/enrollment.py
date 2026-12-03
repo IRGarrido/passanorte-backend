@@ -1,4 +1,4 @@
-"""Enrollment, completion and durable reward intent models."""
+"""Enrollment, completion, durable reward intent and redeem-code models."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from services.gamification.app.db import Base
@@ -16,6 +16,11 @@ class EnrollmentStatus(str, enum.Enum):
     in_progress = "in_progress"
     completed = "completed"
     withdrawn = "withdrawn"
+
+
+class CodeStatus(str, enum.Enum):
+    issued = "issued"
+    redeemed = "redeemed"
 
 
 class RouteEnrollment(Base):
@@ -50,3 +55,18 @@ class CreditIntent(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(36), index=True)
     payload: Mapped[dict] = mapped_column(JSON)
+
+
+class RedeemCode(Base):
+    """Código de resgate de brinde — reinstituído pela superfície do painel."""
+
+    __tablename__ = "redeem_codes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    route_id: Mapped[str] = mapped_column(String(36))
+    prize_id: Mapped[str] = mapped_column(ForeignKey("prizes.id"))
+    status: Mapped[CodeStatus] = mapped_column(String(16), default=CodeStatus.issued)
+    issued_at: Mapped[object] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    redeemed_at: Mapped[object] = mapped_column(DateTime, nullable=True)

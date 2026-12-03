@@ -22,6 +22,10 @@ def create_test_app() -> FastAPI:
                 service="insights", routing_key="tourist.login",
                 handler=projections.login, transactional=True,
             ),
+            ConsumerSpec(
+                service="insights", routing_key="access.registered",
+                handler=projections.access, transactional=True,
+            ),
             ConsumerSpec("insights", "tourist.profile.changed", projections.profile, transactional=True),
             ConsumerSpec("insights", "guarana.credited", projections.credit, transactional=True),
             ConsumerSpec("insights", "guarana.debited", projections.debit, transactional=True),
