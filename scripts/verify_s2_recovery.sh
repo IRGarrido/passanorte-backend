@@ -6,6 +6,34 @@ cd "$(dirname "$0")/.."
 compose=(docker compose --env-file .env.example "$@")
 # Always restore the broker if a check fails during the simulated outage.
 trap '"${compose[@]}" start rabbitmq' EXIT
+# S6: only tourist logins project login analytics (tourist.login), sourced from
+# TouristAccess — non-tourist logins intentionally emit no event (S6_BACKEND.md).
+# Register a tourist first, on a live broker, so the outage login below is real.
+read -r tourist_email tourist_password < <(uv run --frozen python - <<'PY'
+import ssl
+from uuid import uuid4
+
+import httpx
+
+identity = uuid4().hex
+digits = f"{int(identity, 16) % 1_000_000_000:09d}"
+if len(set(digits)) == 1:
+    digits = f"{digits[:-1]}{(int(digits[-1]) + 1) % 10}"
+for weight in (10, 11):
+    remainder = sum(int(value) * (weight - index) for index, value in enumerate(digits)) % 11
+    digits += str(0 if remainder < 2 else 11 - remainder)
+context = ssl.create_default_context(cafile="secrets/edge.crt")
+email = f"s2-recovery-{identity}@example.com"
+httpx.post(
+    "https://localhost:8443/api/v1/tourists", verify=context, timeout=10, json={
+        "name": "Ensaio", "surname": "S2", "email": email, "password": identity,
+        "phone": "92900000000", "country_of_origin": "Brasil", "cpf": digits,
+        "consent_version": "1", "accept_terms": True, "accept_privacy": True,
+    },
+).raise_for_status()
+print(email, identity)
+PY
+)
 "${compose[@]}" stop rabbitmq
 "${compose[@]}" exec -T auth python - <<'PY'
 from time import sleep
@@ -23,9 +51,10 @@ for _ in range(20):
 else:
     raise AssertionError("Auth stayed ready while RabbitMQ was stopped")
 PY
-request_id=$(uv run --frozen python - <<'PY'
+request_id=$(S2_TOURIST_EMAIL="$tourist_email" S2_TOURIST_PASSWORD="$tourist_password" \
+  uv run --frozen python - <<'PY'
+import os
 import ssl
-from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -36,7 +65,7 @@ httpx.post(
     "https://localhost:8443/api/v1/session",
     verify=context,
     headers={"X-Request-Id": request_id},
-    json={"email": "admin@example.com", "password": Path("secrets/admin-password").read_text().strip()},
+    json={"email": os.environ["S2_TOURIST_EMAIL"], "password": os.environ["S2_TOURIST_PASSWORD"]},
 ).raise_for_status()
 print(request_id)
 PY
@@ -45,7 +74,7 @@ PY
 query() {
   "${compose[@]}" exec -T db psql -XAt -v ON_ERROR_STOP=1 -U passanorte -d passanorte -c "$1"
 }
-event_id=$(query "SELECT event_id FROM auth.outbox WHERE envelope->>'event_type' = 'access.registered' AND envelope->>'correlation_id' = '$request_id'")
+event_id=$(query "SELECT event_id FROM auth.outbox WHERE envelope->>'event_type' = 'tourist.login' AND envelope->>'correlation_id' = '$request_id'")
 [[ "$event_id" =~ ^[0-9a-f]{32}$ ]]
 auth_container=$("${compose[@]}" ps -q auth)
 previous_restarts=$(docker inspect --format '{{.RestartCount}}' "$auth_container")
