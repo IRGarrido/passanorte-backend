@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 
 from services.insights.app.api import dashboard, panel_dashboard
-from services.insights.app.core import handlers
+from services.insights.app.core import projections
 from shared.app import create_app
 from shared.messaging import ConsumerSpec
 

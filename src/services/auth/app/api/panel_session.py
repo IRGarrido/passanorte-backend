@@ -22,6 +22,7 @@ from collections.abc import Callable
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+from shared.insights_client import notify_access
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -36,7 +37,6 @@ from services.auth.app.core.partners import get_partner_lookup
 from services.auth.app.models.session import RefreshSession
 from services.auth.app.models.user import User, UserRole
 from shared.errors import ApiError
-from shared.insights_client import notify_access
 from shared.internal_client import call_internal
 from shared.panel_contracts import PanelApiError
 
