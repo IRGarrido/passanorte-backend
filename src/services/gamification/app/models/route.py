@@ -1,4 +1,9 @@
-"""Modelos Route/Prize (RF18–RF20) — T041, data-model.md."""
+"""Modelo Prize (RF20 — estoque de brindes; reinstituído pela superfície do painel).
+
+O S5 arquivou os brindes do app do turista em `legacy_*`; a integração do
+painel web (SPE-05/06) reintroduz o inventário de brindes como tabelas
+novas e vazias — o histórico permanece preservado no arquivo.
+"""
 
 from __future__ import annotations
 

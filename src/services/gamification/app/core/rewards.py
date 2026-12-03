@@ -48,7 +48,7 @@ def complete_if_ready(
     completion_id = str(uuid4())
     db.add(RouteCompletion(id=completion_id, user_id=enrollment.user_id, route_id=route.id,
                            reward_amount=route.reward_amount, completed_at=now))
-    dispatch(db=db, kind="new_route", source_id=completion_id, user_ids=[enrollment.user_id],
+    dispatch(db=db, kind="route_completed", source_id=completion_id, user_ids=[enrollment.user_id],
              title="Rota concluída", body="Você concluiu a rota.", payload={"route_id": route.id})
     if route.reward_amount == 0:
         return None

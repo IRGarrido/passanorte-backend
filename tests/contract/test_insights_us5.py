@@ -30,7 +30,7 @@ def client(db_session):
 
 
 def test_dashboard_views_with_known_dataset(db_session):
-    from services.insights.app.core import handlers
+    from services.insights.app.core import projections as handlers
 
     app = insights_factory()
     app.dependency_overrides[insights_deps.get_db] = lambda: db_session
@@ -40,27 +40,28 @@ def test_dashboard_views_with_known_dataset(db_session):
     # interesses cultura/natureza, 2 acessos
     now = datetime.now(UTC)
     base = {"country_of_origin": "Brasil", "interests": ["cultura"]}
-    handlers.ingest_visit_fact(
+    handlers.visit(
         db_session,
-        {"user_id": "u1", "tourist_spot_id": "spot-a", "region_hint": "Centro", "occurred_at": now.isoformat(), **base},
+        {"user_id": "u1", "tourist_spot_id": "spot-a", "latitude": -3.1, "longitude": -60,
+         "occurred_at": now.isoformat(), **base},
     )
-    handlers.ingest_visit_fact(
+    handlers.visit(
         db_session,
         {
             "user_id": "u2",
             "tourist_spot_id": "spot-a",
-            "region_hint": "Centro",
+            "latitude": -3.1, "longitude": -60,
             "occurred_at": (now - timedelta(days=3)).isoformat(),
             "country_of_origin": "Brasil",
             "interests": ["natureza"],
         },
     )
-    handlers.ingest_visit_fact(
+    handlers.visit(
         db_session,
         {
             "user_id": "u3",
             "tourist_spot_id": "spot-b",
-            "region_hint": "Zona Leste",
+            "latitude": -3.2, "longitude": -60,
             "occurred_at": (now - timedelta(days=40)).isoformat(),
             "country_of_origin": "Portugal",
             "interests": ["cultura"],
@@ -68,12 +69,12 @@ def test_dashboard_views_with_known_dataset(db_session):
     )
 
     for _ in range(2):
-        handlers.ingest_access(db_session, {"user_id": "u1", "client": "mobile"})
+        handlers.login(db_session, {"user_id": "u1", "occurred_at": datetime.now(UTC).isoformat()})
 
     headers = admin_headers()
 
     # RF06: mapa de calor por concentração
-    heatmap = client.get("/api/v1/heatmap", headers=headers).json()
+    heatmap = client.get("/api/v1/heatmap?period=all", headers=headers).json()
     by_spot = {row["tourist_spot_id"]: row for row in heatmap["items"]}
     assert by_spot["spot-a"]["visit_count"] == 2
     assert by_spot["spot-a"]["weight"] > by_spot["spot-b"]["weight"]
@@ -90,27 +91,28 @@ def test_dashboard_views_with_known_dataset(db_session):
     assert items[0]["visit_count"] >= items[-1]["visit_count"]
 
     # RF09: distribuição por país
-    countries = client.get("/api/v1/distributions/country-of-origin", headers=headers).json()
+    countries = client.get("/api/v1/distributions/country-of-origin?period=all", headers=headers).json()
     dist = {row["country_of_origin"]: row["count"] for row in countries["items"]}
     assert dist["Brasil"] == 2
     assert dist["Portugal"] == 1
 
     # RF10: distribuição por interesses
-    interests = client.get("/api/v1/distributions/interests", headers=headers).json()
+    interests = client.get("/api/v1/distributions/interests?period=all", headers=headers).json()
     dist = {row["interest"]: row["count"] for row in interests["items"]}
     assert dist["cultura"] == 2
     assert dist["natureza"] == 1
 
     # RF03: apenas admin acessa o dashboard
     tourist_token, _ = create_access_token("u1", "tourist")
-    resp = client.get("/api/v1/heatmap", headers={"Authorization": f"Bearer {tourist_token}"})
+    resp = client.get("/api/v1/heatmap?period=all", headers={"Authorization": f"Bearer {tourist_token}"})
     assert resp.status_code == 403
-    assert client.get("/api/v1/heatmap").status_code == 401
+    assert client.get("/api/v1/heatmap?period=all").status_code == 401
 
     # idempotência do ingest (D-05): repetir o fato não duplica
-    handlers.ingest_visit_fact(
+    handlers.visit(
         db_session,
-        {"user_id": "u1", "tourist_spot_id": "spot-a", "region_hint": "Centro", "occurred_at": now.isoformat(), **base},
+        {"user_id": "u1", "tourist_spot_id": "spot-a", "latitude": -3.1, "longitude": -60,
+         "occurred_at": now.isoformat(), **base},
     )
-    heatmap = client.get("/api/v1/heatmap", headers=headers).json()
+    heatmap = client.get("/api/v1/heatmap?period=all", headers=headers).json()
     assert {row["tourist_spot_id"]: row["visit_count"] for row in heatmap["items"]}["spot-a"] == 2

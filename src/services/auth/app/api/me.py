@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from services.auth.app.core.categories import get_category_lookup, validate_categories
 from services.auth.app.core.deps import get_current_user, get_db, load_user, require_role
+from services.auth.app.core.projections import publish_tourist
 from services.auth.app.models.user import TouristInterest, TouristProfile, UserRole
 from services.auth.app.schemas.auth_schemas import (
     InterestsResponse,
@@ -76,7 +77,7 @@ def set_interests(
 ) -> InterestsResponse:
     user = load_user(db, claims)
     categories = validate_categories(payload.category_ids, category_lookup)
-    profile = db.get(TouristProfile, user.id)
+    profile = db.get(TouristProfile, user.id, with_for_update=True)
     if profile is None:
         profile = TouristProfile(user_id=user.id)
         db.add(profile)
@@ -84,6 +85,8 @@ def set_interests(
     db.query(TouristInterest).filter(TouristInterest.user_id == user.id).delete()
     for category_id in categories:
         db.add(TouristInterest(user_id=user.id, category_id=category_id))
+    profile.interests_version += 1
+    publish_tourist(db, user)
     db.commit()
     log_event(logger, "interests_updated", user_id=user.id, count=len(payload.category_ids))
     return InterestsResponse(category_ids=categories)
