@@ -145,6 +145,7 @@ Revise TLS, limites de conexões e conectividade IPv4/IPv6; prefira conexão dir
 
 ## Documentação
 
+- [Plano e contrato de integração Web e painel administrativo](docs/planning/FRONTEND_WEB_INTEGRATION_CONTRACT.md)
 - [Planejamento e requisitos](docs/planning/PASSANORTE_IMPLEMENTATION_PLAN.md)
 - [Arquitetura e limites dos serviços](docs/architecture/ADR-002-S2-service-boundaries.md) · [Segurança](docs/architecture/ADR-001-S1-security.md)
 - [S3: identidade e catálogo](docs/implementation/S3_BACKEND.md) · [S4: visitas e recompensas](docs/implementation/S4_BACKEND.md) · [S5: cupons](docs/implementation/S5_BACKEND.md) · [S6: notificações e analytics](docs/implementation/S6_BACKEND.md)
