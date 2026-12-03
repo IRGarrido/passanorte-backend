@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import os
 import re
+import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -20,6 +22,23 @@ from shared.settings import ConfigurationError, Settings, secret
 ACCESS_TOKEN_MINUTES = 15
 JWT_ISSUER = "passanorte"
 JWT_ALGORITHM = "RS256"
+
+_verification_lock = threading.Lock()
+_verification_cache: tuple[str, float, dict[str, bytes]] = ("", 0.0, {})
+
+
+def request_verification_keys() -> dict[str, bytes]:
+    """Avoid concurrent mounted-file reads; reload at most one second after key rotation."""
+    global _verification_cache
+    if os.environ.get("APP_ENV") == "test":
+        return verification_keys()
+    directory = os.environ.get("JWT_PUBLIC_KEYS_DIR", "")
+    with _verification_lock:
+        cached_directory, expires, keys = _verification_cache
+        if directory != cached_directory or time.monotonic() >= expires:
+            keys = verification_keys()  # A failed refresh never falls back to a stale key.
+            _verification_cache = directory, time.monotonic() + 1.0, keys
+        return keys
 
 
 def verification_keys() -> dict[str, bytes]:
@@ -84,15 +103,15 @@ def create_refresh_token(user_id: str, role: str) -> str:
 def decode_token(token: str, expected_type: str = "access") -> dict:
     header = jwt.get_unverified_header(token)
     kid = header.get("kid")
-    key = verification_keys().get(kid) if isinstance(kid, str) else None
+    key = request_verification_keys().get(kid) if isinstance(kid, str) else None
     if header.get("alg") != JWT_ALGORITHM or key is None:
         raise jwt.InvalidTokenError("Unknown signing key or algorithm")
-    settings = Settings.load()
     claims = jwt.decode(
-        token, key, algorithms=[JWT_ALGORITHM], issuer=settings.jwt_issuer, audience=settings.jwt_audience,
+        token, key, algorithms=[JWT_ALGORITHM], issuer=os.environ.get("JWT_ISSUER", "passanorte"),
+        audience=os.environ.get("JWT_AUDIENCE", "passanorte-api"),
         options={"require": ["exp", "iat", "sub", "iss", "aud", "type", "role", "jti"], "strict_aud": True},
     )
-    if claims["type"] != expected_type or claims["role"] not in ("admin", "supplier", "tourist") or any(
+    if claims["type"] != expected_type or claims["role"] not in ("admin", "employee", "supplier", "tourist") or any(
         not isinstance(claims[name], str) or not claims[name] for name in ("sub", "role", "jti")
     ):
         raise jwt.InvalidTokenError("Invalid token claims")

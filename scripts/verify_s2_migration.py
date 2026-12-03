@@ -78,6 +78,14 @@ def main() -> None:
                 "INSERT INTO route_enrollments (id, user_id, route_id, status, started_at, completed_at) "
                 "VALUES ('enrollment-s2', 'employee-s2', 'route-s2', 'completed', '2026-01-01', '2026-01-02')"
             )
+            gamification.execute(
+                "INSERT INTO redeem_codes (id, code, user_id, route_id, prize_id, status, issued_at) "
+                "VALUES ('code-s2', 'PN-LEGACY-S5', 'employee-s2', 'route-s2', 'prize-s2', 'issued', '2026-01-02')"
+            )
+            gamification.execute(
+                "INSERT INTO badges (id, user_id, route_id, awarded_at) "
+                "VALUES ('badge-s2', 'employee-s2', 'route-s2', '2026-01-02')"
+            )
         with psycopg.connect((files / "validation.dsn").read_text()) as validation:
             validation.execute(
                 "INSERT INTO visits (id, user_id, tourist_spot_id, user_latitude, user_longitude, "

@@ -117,6 +117,7 @@ def mark_visit(
     ))
     intent = record_intent(db, user_id, credits, operation_id=visit.id)
     fact = {
+        "visit_id": visit.id,
         "user_id": user_id, "tourist_spot_id": visit.tourist_spot_id, "occurred_at": now.isoformat(),
         "spot_name": spot.get("name"), "latitude": spot["latitude"], "longitude": spot["longitude"],
     }

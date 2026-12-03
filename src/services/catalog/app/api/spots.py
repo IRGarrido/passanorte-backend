@@ -23,15 +23,21 @@ from services.catalog.app.schemas.catalog_schemas import (
     CategoryOut,
     ExternalLinksOut,
     TouristSpotDetail,
-    TouristSpotList,
     TouristSpotOut,
 )
 from shared.errors import ApiError
-from shared.insights_client import notify_access
 from shared.settings import Settings
 
 router = APIRouter(tags=["tourist-spots"])
 development_router = APIRouter(tags=["internal"])
+
+
+def _parse_status(value: str) -> SpotStatus:
+    """Aceita o valor do enum público (snake_case) para callers legados."""
+    try:
+        return SpotStatus(value)
+    except ValueError:
+        raise ApiError("invalid_status", "Status desconhecido.", 422) from None
 
 
 def _categories_for(db: Session, spot_id: str) -> list[CategoryOut]:
@@ -92,10 +98,12 @@ def active_category_ids(ids: list[str], db: Session = Depends(get_db)) -> dict:
     )]}
 
 
-@router.get("/tourist-spots", response_model=TouristSpotList)
+@router.get("/tourist-spots")
 def list_spots(
     category: str | None = None,
-    status: SpotStatus | None = None,
+    status: str | None = None,
+    page: int | None = None,
+    pageSize: int | None = None,
     lat: float | None = Query(default=None, ge=-90, le=90),
     lng: float | None = Query(default=None, ge=-180, le=180),
     q: str | None = Query(default=None, max_length=255),
@@ -103,18 +111,33 @@ def list_spots(
     claims_user: dict | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
     interest_lookup: Callable[[str], set[str]] = Depends(get_interest_lookup),
-) -> TouristSpotList:
+) -> dict:
     if (lat is None) != (lng is None):
         raise ApiError("invalid_coordinates", "Informe latitude e longitude juntas.", 422)
+
+    # Ramificação do painel (SPE-03): operador admin/employee recebe a
+    # visão do painel (camelCase, ids numéricos, paginação) incluindo
+    # pontos permanentemente fechados; chamadores públicos seguem o
+    # contrato público (RF26) sem alteração.
+    if claims_user and claims_user["role"] in ("admin", "employee"):
+        from services.catalog.app.api.panel_adapter import (  # noqa: PLC0415
+            panel_spot_list_payload,
+            resolve_status_camel,
+        )
+
+        query = _spot_query(db)
+        if status:
+            query = query.filter(TouristSpot.status == resolve_status_camel(status))
+        spots = query.order_by(TouristSpot.name, TouristSpot.id).all()
+        return panel_spot_list_payload(db, spots, page=page or 1, page_size=max(1, min(pageSize or 20, 100)))
+
     query = _public_spots(db)
     preferred = set(interests.split(",")) if interests else set()
     if claims_user:
         if claims_user["role"] == "tourist" and interests is None:
             preferred = interest_lookup(claims_user["sub"])
-        notify_access(claims_user["sub"], db=db)
-        db.commit()  # RF07: acesso registrado no insights (D-05)
     if status:
-        query = query.filter(TouristSpot.status == status)
+        query = query.filter(TouristSpot.status == _parse_status(status))
     if q:
         query = query.filter(TouristSpot.name.icontains(q, autoescape=True))
     if category:
@@ -132,7 +155,7 @@ def list_spots(
 
     spots.sort(key=relevance)
     items = [TouristSpotOut(**_public_fields(spot), categories=categories[spot.id]) for spot in spots]
-    return TouristSpotList(items=items, total=len(items))
+    return {"items": [item.model_dump() for item in items], "total": len(items)}
 
 
 @router.get("/tourist-spots/{spot_id}", response_model=TouristSpotDetail)

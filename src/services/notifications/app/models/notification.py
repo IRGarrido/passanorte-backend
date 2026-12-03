@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from services.notifications.app.db import Base
@@ -37,5 +37,6 @@ class Notification(Base):
     title: Mapped[str] = mapped_column(String(255))
     body: Mapped[str | None] = mapped_column(String(2000))
     payload_json: Mapped[str | None] = mapped_column(String(2000))
+    source_categories: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[object] = mapped_column(DateTime, default=lambda: datetime.now(UTC), index=True)
     read_at: Mapped[object] = mapped_column(DateTime, nullable=True)

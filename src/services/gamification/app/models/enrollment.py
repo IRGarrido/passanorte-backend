@@ -1,4 +1,4 @@
-"""Modelos RouteEnrollment/Badge/RedeemCode (RF29–RF30, RF35–RF36) — T042."""
+"""Enrollment, completion, durable reward intent and redeem-code models."""
 
 from __future__ import annotations
 
@@ -56,17 +56,10 @@ class CreditIntent(Base):
     user_id: Mapped[str] = mapped_column(String(36), index=True)
     payload: Mapped[dict] = mapped_column(JSON)
 
-class Badge(Base):
-    __tablename__ = "badges"
-    __table_args__ = (UniqueConstraint("user_id", "route_id", name="uq_badge_user_route"),)
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(String(36), index=True)
-    route_id: Mapped[str] = mapped_column(String(36))
-    awarded_at: Mapped[object] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
-
 
 class RedeemCode(Base):
+    """Código de resgate de brinde — reinstituído pela superfície do painel."""
+
     __tablename__ = "redeem_codes"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
