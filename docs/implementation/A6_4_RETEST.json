@@ -1,0 +1,26 @@
+{
+  "timestamp": "2026-12-06T04:00:40.836484+00:00",
+  "clients": 50,
+  "authenticated_identities": 1,
+  "endpoint": "/api/v1/dashboard/summary?period=all",
+  "samples": 50,
+  "generator": "httpx.AsyncClient / asyncio.gather",
+  "connections": "reused HTTPS connections",
+  "cold_p95_ms": 683.6727000008977,
+  "cold_successes": 50,
+  "upstream_p95_ms": 23,
+  "kong_proxy_p95_ms": 2,
+  "p50_ms": 408.8434999976016,
+  "p95_ms": 590.0687999965157,
+  "max_ms": 622.5809999996272,
+  "successes": 50,
+  "dataset": {
+    "from": "1970-01-01T04:00:00Z",
+    "to": "2026-12-06T04:01:00.994592Z",
+    "registered_tourists": 68,
+    "tourist_logins": 82,
+    "validated_visits": 57,
+    "guarana_credited": 78,
+    "guarana_spent": 10
+  }
+}

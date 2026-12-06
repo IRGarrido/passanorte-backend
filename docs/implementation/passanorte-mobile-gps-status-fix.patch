@@ -1,0 +1,129 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+index 63a85c8..121aa5a 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+@@ -142,6 +142,7 @@ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+                 LocationCard(
+                     spot = state.spot,
+                     position = state.position,
++                    locating = state.locating,
+                     distanceM = state.distanceM,
+                     inside = state.inside,
+                 )
+@@ -156,13 +157,14 @@ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+                             ))
+                         }
+                     },
+-                    enabled = state.spot != null && !state.submitting,
++                    enabled = state.spot != null && !state.submitting && !state.locating,
+                 ) {
+                     Text("Atualizar localização")
+                 }
+                 ValidationModule(
+                     spot = state.spot,
+                     position = state.position,
++                    locating = state.locating,
+                     submitting = state.submitting,
+                     result = state.result,
+                     inside = state.inside,
+@@ -337,7 +339,7 @@ private fun SubHeader(state: CheckinUiState, onVoltar: () -> Unit) {
+                         val accuracy = state.position?.accuracyM
+                         if (accuracy != null) "GPS Ativo (±${accuracy.toInt()}m)" else "GPS Ativo"
+                     } else {
+-                        "Buscando sinal…"
++                        if (state.locating) "Buscando sinal…" else "Sem localização"
+                     },
+                     fontSize = 11.sp,
+                     fontWeight = FontWeight.Medium,
+@@ -376,6 +378,7 @@ private fun TituloSection() {
+ private fun LocationCard(
+     spot: TouristSpotDetail?,
+     position: FixedPosition?,
++    locating: Boolean,
+     distanceM: Double?,
+     inside: Boolean,
+ ) {
+@@ -484,7 +487,8 @@ private fun LocationCard(
+                     Column(Modifier.weight(1f)) {
+                         Text(
+                             text = when {
+-                                position == null -> "Buscando sinal de GPS…"
++                                locating -> "Buscando sinal de GPS…"
++                                position == null -> "Sem localização"
+                                 inside -> "Dentro do Perímetro Seguro"
+                                 else -> "Fora do Perímetro Seguro"
+                             },
+@@ -550,7 +554,8 @@ private fun LocationCard(
+                             Spacer(Modifier.width(4.dp))
+                             Text(
+                                 text = when {
+-                                    position == null -> "Aguardando"
++                                    locating -> "Aguardando"
++                                    position == null -> "Indisponível"
+                                     inside -> "Pronto"
+                                     else -> "Fora do perímetro"
+                                 },
+@@ -576,6 +581,7 @@ private fun LocationCard(
+ private fun ValidationModule(
+     spot: TouristSpotDetail?,
+     position: FixedPosition?,
++    locating: Boolean,
+     submitting: Boolean,
+     result: VisitResult?,
+     inside: Boolean,
+@@ -637,7 +643,11 @@ private fun ValidationModule(
+                         Column {
+                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                 Text(
+-                                    text = if (position != null) "GEOFENCING ATIVO" else "GEOFENCING AGUARDANDO",
++                                    text = when {
++                                        position != null -> "GEOFENCING ATIVO"
++                                        locating -> "BUSCANDO GPS"
++                                        else -> "SEM LOCALIZAÇÃO"
++                                    },
+                                     fontSize = 11.sp,
+                                     fontWeight = FontWeight.SemiBold,
+                                     lineHeight = 16.sp,
+@@ -659,7 +669,8 @@ private fun ValidationModule(
+                             Text(
+                                 text = when {
+                                     submitting -> "Registrando visita no passaporte..."
+-                                    position == null -> "Aguardando sinal de GPS para validar a presença..."
++                                    locating -> "Aguardando sinal de GPS para validar a presença..."
++                                    position == null -> "Atualize a localização para validar a presença."
+                                     success -> "Presença confirmada no perímetro. Carimbo registrado!"
+                                     else -> "Validando presença no perímetro (${spot?.toleranceRadiusM ?: 100}m) via GPS..."
+                                 },
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+index d13f488..8e11abe 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+@@ -39,6 +39,7 @@ data class CheckinUiState(
+     val rejectedMessage: String? = null,
+     val affectedRoutes: List<Enrollment> = emptyList(),
+     val newCompletions: List<Enrollment> = emptyList(),
++    val locating: Boolean = false,
+     val locationMessage: String? = null,
+ )
+ 
+@@ -156,7 +157,7 @@ class CheckinViewModel(app: Application) : AndroidViewModel(app) {
+     private fun updatePosition(spot: TouristSpotDetail) {
+         locationJob?.cancel()
+         val app = getApplication<Application>()
+-        _state.value = _state.value.copy(position = null, distanceM = null, inside = false, locationMessage = null)
++        _state.value = _state.value.copy(position = null, distanceM = null, inside = false, locating = false, locationMessage = null)
+         if (!GpsLocator.hasPrecisePermission(app)) {
+             _state.value = _state.value.copy(
+                 locationMessage = if (GpsLocator.hasPermission(app))
+@@ -165,9 +166,10 @@ class CheckinViewModel(app: Application) : AndroidViewModel(app) {
+             )
+             return
+         }
+-        _state.value = _state.value.copy(locationMessage = "Buscando localização recente…")
++        _state.value = _state.value.copy(locating = true, locationMessage = "Buscando localização recente…")
+         locationJob = viewModelScope.launch {
+             val pos = GpsLocator.current(app)
++            _state.value = _state.value.copy(locating = false)
+             val accuracy = pos?.accuracyM
+             when {
+                 pos == null -> _state.value = _state.value.copy(

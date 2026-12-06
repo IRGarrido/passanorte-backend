@@ -64,7 +64,15 @@ def _repeat(
     })
 
 
-@router.post("/visits", status_code=201, response_model=None)
+@router.post(
+    "/visits", status_code=201, response_model=None,
+    responses={
+        200: {"description": "Visita já registrada. Retorna a mesma operação de crédito."},
+        201: {"description": "Visita registrada e crédito confirmado."},
+        202: {"description": "Visita registrada. Consulte ou retente o crédito usando operation_id."},
+        422: {"description": "Ponto fechado, GPS indisponível, posição fora do raio ou dados inválidos."},
+    },
+)
 def mark_visit(
     payload: VisitCreate, claims: dict = Depends(require_tourist),
     snapshot_for: Callable[[str], dict] = Depends(get_catalog_snapshot),

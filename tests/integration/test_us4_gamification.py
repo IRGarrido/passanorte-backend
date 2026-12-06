@@ -1,7 +1,6 @@
 from fastapi.testclient import TestClient
 
-from services.benefits.app.api.partners import get_db as get_benefits_db
-from services.benefits.app.main import app as benefits_app
+from services.benefits.app.api import rewards as benefits_rewards
 from services.catalog.app.models.spot import Category, TouristSpot
 from services.gamification.app.core import rewards
 from services.gamification.app.core.deps import get_db, get_route_lookup
@@ -9,6 +8,8 @@ from services.gamification.app.main import create_test_app
 from services.gamification.app.models.enrollment import RouteCompletion
 from services.validation.app.core.deps import get_catalog_snapshot
 from services.validation.app.core.deps import get_db as get_visits_db
+from services.validation.app.models.visit import Visit
+from shared.app import create_app
 from shared.errors import ApiError
 from shared.security import create_access_token
 
@@ -19,7 +20,7 @@ def headers(role, user):
 
 
 def test_checkin_reconciles_two_routes_and_never_repeats_credit(
-    db_session, connect_route_services, monkeypatch, events,
+    db_session, connect_route_services, monkeypatch, events, capsys,
 ):
     db_session.add_all([
         Category(id="theme", name="Cultura"),
@@ -29,17 +30,17 @@ def test_checkin_reconciles_two_routes_and_never_repeats_credit(
     app = create_test_app()
     app.dependency_overrides[get_db] = lambda: db_session
     app.dependency_overrides[get_visits_db] = lambda: db_session
-    app.dependency_overrides[get_catalog_snapshot] = lambda: lambda _: {
-        "latitude": 0, "longitude": 0, "status": "open", "tolerance_radius_m": 100,
-    }
+    spot = {"latitude": 0, "longitude": 0, "status": "open", "tolerance_radius_m": 100}
+    app.dependency_overrides[get_catalog_snapshot] = lambda: lambda _: spot
     catalog, game = connect_route_services(app)
-    benefits_app.dependency_overrides[get_benefits_db] = lambda: db_session
+    benefits_app = create_app("benefits", routers=[benefits_rewards.router])
+    benefits_app.dependency_overrides[benefits_rewards.get_db] = lambda: db_session
     benefits = TestClient(benefits_app)
     admin, tourist = headers("admin", "admin"), headers("tourist", "tourist")
 
     def visit(point):
         return game.post("/api/v1/visits", headers=tourist, json={
-            "tourist_spot_id": point, "latitude": 0, "longitude": 0, "accuracy_m": 4,
+            "tourist_spot_id": point, "latitude": 0.000123456, "longitude": -0.000234567, "accuracy_m": 4,
         })
 
     def route(name, points, amount):
@@ -53,6 +54,20 @@ def test_checkin_reconciles_two_routes_and_never_repeats_credit(
         return benefits.get("/api/v1/me/balance", headers=tourist).json()["balance"]
 
     try:
+        invalid_gps = game.post("/api/v1/visits", headers=tourist, json={"tourist_spot_id": "a"})
+        assert invalid_gps.status_code == 422 and invalid_gps.json()["error"]["code"] == "gps_unavailable"
+        spot["status"] = "temporarily_closed"
+        closed = visit("a")
+        assert closed.status_code == 422 and closed.json()["error"]["code"] == "spot_closed"
+        spot["status"] = "open"
+        outside = game.post("/api/v1/visits", headers=tourist, json={
+            "tourist_spot_id": "a", "latitude": -3.14, "longitude": -60.03, "accuracy_m": 4,
+        })
+        assert outside.status_code == 422 and outside.json()["status"] == "rejected"
+        assert outside.json()["distance_m"] > outside.json()["tolerance_m"]
+        assert game.get("/api/v1/visits", headers=tourist).json()["items"] == []
+        assert balance() == 0
+        assert not {"latitude", "longitude"} & set(Visit.__table__.columns.keys())
         assert visit("a").json()["balance"] == 1
         assert visit("c").json()["balance"] == 2
         routes = [route("A", ["a", "b"], 3), route("C", ["c", "b"], 5)]
@@ -63,7 +78,10 @@ def test_checkin_reconciles_two_routes_and_never_repeats_credit(
         assert result.status_code == 201, result.text
         assert result.json()["balance"] == 11
         assert len(db_session.query(RouteCompletion).all()) == 2
-        assert visit("b").json()["already_visited"] is True
+        repeat = visit("b")
+        assert repeat.status_code == 200 and repeat.json()["already_visited"] is True
+        assert repeat.json()["operation_id"] == result.json()["operation_id"]
+        assert repeat.json()["balance"] == 11
         for route_id in routes:
             assert game.get(f"/api/v1/enrollments/{route_id}", headers=tourist).json()["status"] == "completed"
             assert game.delete(f"/api/v1/enrollments/{route_id}", headers=tourist).status_code == 204
@@ -105,14 +123,42 @@ def test_checkin_reconciles_two_routes_and_never_repeats_credit(
         })
         assert pending.status_code == 202 and pending.json()["reward_status"] == "pending"
         operation = pending.json()["operation_id"]
-        assert game.get(f"/api/v1/reward-operations/{operation}", headers=tourist).status_code == 404
+        endpoint = f"/api/v1/reward-operations/{operation}"
+        assert game.get(endpoint, headers=tourist).status_code == 404
+        assert game.post(f"{endpoint}/retry", headers=tourist).status_code == 404
+        assert game.get(endpoint, headers=other).json()["reward_status"] == "pending"
+        assert game.post(f"{endpoint}/retry", headers=other).json()["reward_status"] == "pending"
         app.dependency_overrides[rewards.get_reward_gateway] = gateway
         command = next(event["data"] for event in events if event["type"] == "rewards.requested"
                        and event["data"]["rewards"]["user_id"] == "other")
+        for _ in range(2):
+            retried = game.post(f"{endpoint}/retry", headers=other).raise_for_status().json()
+            assert retried["reward_status"] == "confirmed" and retried["balance"] == 1
+        # The asynchronous copy can arrive after a direct retry without adding another credit.
         apply_rewards(db_session, command)
         db_session.commit()
-        status = game.get(f"/api/v1/reward-operations/{operation}", headers=other).json()
+        status = game.get(endpoint, headers=other).raise_for_status().json()
         assert status["reward_status"] == "confirmed" and status["balance"] == 1
+        assert benefits.get("/api/v1/me/balance", headers=other).raise_for_status().json()["balance"] == 1
+
+        previous_visits = route("Já visitada", ["a", "b"], 4)
+        app.dependency_overrides[rewards.get_reward_gateway] = lambda: lambda *_: unavailable()
+        enrollment = game.post(f"/api/v1/routes/{previous_visits}/enrollments", headers=tourist)
+        assert enrollment.status_code == 201
+        enrolled = enrollment.json()
+        assert enrolled["route_id"] == previous_visits
+        assert enrolled["id"] != previous_visits
+        assert enrolled["status"] == "completed" and enrolled["reward_status"] == "pending"
+        assert game.get(f"/api/v1/enrollments/{enrolled['id']}", headers=tourist).status_code == 404
+        app.dependency_overrides[rewards.get_reward_gateway] = gateway
+        retry = f"/api/v1/reward-operations/{enrolled['operation_id']}/retry"
+        assert game.post(retry, headers=tourist).raise_for_status().json()["balance"] == 22
+        assert balance() == 22
+
+        logs = capsys.readouterr().out
+        assert "POST http://testserver/api/v1/visits" in logs
+        for coordinate in ("0.000123456", "-0.000234567", "-3.14", "-60.03"):
+            assert coordinate not in logs
     finally:
         benefits_app.dependency_overrides.clear()
 

@@ -1,0 +1,239 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/SavedRoutePoints.kt b/app/src/main/java/br/edu/uea/passanorte/data/SavedRoutePoints.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/data/SavedRoutePoints.kt
+@@ -0,0 +1,18 @@
++package br.edu.uea.passanorte.data
++
++import android.content.Context
++
++data class SavedRoutePoint(val id: String, val name: String)
++
++internal class SavedRoutePoints(private val context: Context) {
++    private fun preferences(userId: String) =
++        context.getSharedPreferences("saved_route_points_$userId", Context.MODE_PRIVATE)
++
++    fun list(userId: String): List<SavedRoutePoint> =
++        preferences(userId).all.mapNotNull { (id, value) ->
++            (value as? String)?.let { SavedRoutePoint(id, it) }
++        }.sortedBy { it.name }
++
++    fun save(userId: String, point: SavedRoutePoint): Boolean =
++        preferences(userId).edit().putString(point.id, point.name).commit()
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+@@ -1,5 +1,9 @@
+ package br.edu.uea.passanorte.ui.viewmodels
+ 
++import br.edu.uea.passanorte.data.SavedRoutePoint
++import br.edu.uea.passanorte.data.SavedRoutePoints
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
+ import android.app.Application
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+@@ -24,6 +28,7 @@
+ data class CheckinUiState(
+     val loading: Boolean = false,
+     val submitting: Boolean = false,
++    val savingPoint: Boolean = false,
+     val errorMessage: String? = null,
+     val spot: TouristSpotDetail? = null,
+     val position: FixedPosition? = null,
+@@ -54,6 +59,26 @@
+                 enrolledRoute = inProgress,
+                 errorMessage = errorText(spot),
+             )
++        }
++    }
++
++    fun savePointToRoutes(onSaved: () -> Unit) {
++        val spot = _state.value.spot ?: return
++        if (_state.value.savingPoint) return
++        _state.value = _state.value.copy(savingPoint = true, errorMessage = null)
++        viewModelScope.launch {
++            val result = apiCall {
++                val userId = container.authApi.me().id
++                withContext(Dispatchers.IO) {
++                    SavedRoutePoints(getApplication()).save(userId, SavedRoutePoint(spot.id, spot.name))
++                }
++            }
++            val saved = result.getOrNull() == true
++            _state.value = _state.value.copy(
++                savingPoint = false,
++                errorMessage = if (saved) null else errorText(result) ?: "Não foi possível salvar o ponto.",
++            )
++            if (saved) onSaved()
+         }
+     }
+ 
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+@@ -189,7 +189,15 @@
+                             }
+                         }
+                     },
+-                    onVerMapa = { navController.navigate(Routes.MINHAS_ROTAS) },
++                    canSavePoint = state.spot != null && !state.savingPoint,
++                    onSavePoint = {
++                        viewModel.savePointToRoutes {
++                            navController.navigate(Routes.MINHAS_ROTAS) {
++                                popUpTo(Routes.HOME)
++                                launchSingleTop = true
++                            }
++                        }
++                    },
+                 )
+                 AuthenticityNotice()
+             }
+@@ -1139,7 +1147,8 @@
+     enabled: Boolean,
+     submitting: Boolean,
+     onConfirmar: () -> Unit,
+-    onVerMapa: () -> Unit,
++    canSavePoint: Boolean,
++    onSavePoint: () -> Unit,
+ ) {
+     Column(
+         modifier = Modifier
+@@ -1190,7 +1199,7 @@
+             modifier = Modifier
+                 .fillMaxWidth()
+                 .height(44.dp)
+-                .clickable(onClick = onVerMapa),
++                .clickable(enabled = canSavePoint, onClick = onSavePoint),
+         ) {
+             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                 Row(verticalAlignment = Alignment.CenterVertically) {
+@@ -1202,7 +1211,7 @@
+                     )
+                     Spacer(Modifier.width(4.dp))
+                     Text(
+-                        text = "Ver Rota Completa no Mapa",
++                        text = "Salvar ponto em Minhas Rotas",
+                         fontSize = 14.sp,
+                         fontWeight = FontWeight.Medium,
+                         lineHeight = 20.sp,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
+@@ -1,5 +1,9 @@
+ package br.edu.uea.passanorte.ui.viewmodels
+ 
++import br.edu.uea.passanorte.data.SavedRoutePoint
++import br.edu.uea.passanorte.data.SavedRoutePoints
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
+ import android.app.Application
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+@@ -33,6 +37,7 @@
+     val loading: Boolean = false,
+     val errorMessage: String? = null,
+     val routes: List<RouteWithProgress> = emptyList(),
++    val savedPoints: List<SavedRoutePoint> = emptyList(),
+     val balance: Long = 0,
+ )
+ 
+@@ -47,6 +52,10 @@
+         if (_state.value.loading) return
+         _state.value = _state.value.copy(loading = true, errorMessage = null)
+         viewModelScope.launch {
++            val savedPoints = apiCall {
++                val userId = container.authApi.me().id
++                withContext(Dispatchers.IO) { SavedRoutePoints(getApplication()).list(userId) }
++            }
+             val routesR = apiCall { container.catalogApi.routes() }
+             val enrollmentsR = apiCall { container.gamificationApi.enrollments() }
+             val balanceR = apiCall { container.benefitsApi.balance() }
+@@ -60,8 +69,9 @@
+             _state.value = _state.value.copy(
+                 loading = false,
+                 routes = merged,
++                savedPoints = savedPoints.getOrNull().orEmpty(),
+                 balance = balanceR.getOrNull()?.balance ?: _state.value.balance,
+-                errorMessage = errorText(routesR) ?: errorText(enrollmentsR),
++                errorMessage = errorText(savedPoints) ?: errorText(routesR) ?: errorText(enrollmentsR),
+             )
+         }
+     }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+@@ -25,6 +25,7 @@
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.LaunchedEffect
+@@ -90,6 +91,15 @@
+                     color = BodyText
+                 )
+                 Spacer(Modifier.height(16.dp))
++                if (state.savedPoints.isNotEmpty()) {
++                    Text("Pontos salvos", fontWeight = FontWeight.SemiBold, color = NavyText)
++                    state.savedPoints.forEach { point ->
++                        TextButton(onClick = { navController.navigate(Routes.detalhe(point.id)) }) {
++                            Text(point.name)
++                        }
++                    }
++                    Spacer(Modifier.height(16.dp))
++                }
+                 when {
+                     state.loading && state.routes.isEmpty() -> {
+                         Row(
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+@@ -1,5 +1,11 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.ui.platform.LocalContext
++import br.edu.uea.passanorte.ui.location.GpsLocator
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withTimeoutOrNull
+ import android.net.Uri
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+@@ -612,14 +618,33 @@
+         .appendQueryParameter("query", "$latitude,$longitude")
+         .build().toString()
+     val handler = LocalUriHandler.current
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    var openingDirections by remember { mutableStateOf(false) }
+     var failed by rememberSaveable { mutableStateOf(false) }
+     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+         TextButton(onClick = { failed = runCatching { handler.openUri(mapsUrl) }.isFailure }) {
+             Text("Abrir no mapa")
+         }
+-        TextButton(onClick = { failed = runCatching { handler.openUri(directionsUrl) }.isFailure }) {
++        TextButton(enabled = !openingDirections, onClick = {
++            openingDirections = true
++            scope.launch {
++                try {
++                    val position = withTimeoutOrNull(2_000) { GpsLocator.current(context) }
++                    val url = position?.let {
++                        Uri.parse(directionsUrl).buildUpon()
++                            .appendQueryParameter("origin", "${it.latitude},${it.longitude}")
++                            .build().toString()
++                    } ?: directionsUrl
++                    failed = runCatching { handler.openUri(url) }.isFailure
++                } finally {
++                    openingDirections = false
++                }
++            }
++        }) {
+             Text("Traçar trajeto no Google Maps")
+         }
++        Text("O trajeto segue as vias do mapa. O check-in mede a distância em linha reta.")
+         if (failed) Text("Não foi possível abrir o Google Maps ou o navegador.")
+     }
+ }

@@ -1,0 +1,54 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/Models.kt b/app/src/main/java/br/edu/uea/passanorte/data/Models.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/data/Models.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/Models.kt
+@@ -47,6 +47,7 @@
+     val email: String,
+     val countryOfOrigin: String,
+     val partnerId: String? = null,
++    val phone: String? = null,
+ )
+ 
+ @Serializable
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+@@ -97,14 +97,14 @@
+ 
+     LaunchedEffect(Unit) { viewModel.refresh() }
+ 
+-    // Campos editáveis, inicializados a partir da resposta real de /me.
+-    // A API não expõe telefone em /me (PII), por isso o campo começa vazio.
+-    var nomeCompleto by rememberSaveable(state.user?.name, state.user?.surname) {
++    var nomeCompleto by rememberSaveable(state.user?.id, state.user?.name, state.user?.surname) {
+         mutableStateOf(
+             state.user?.let { "${it.name} ${it.surname}".trim() } ?: ""
+         )
+     }
+-    var telefone by rememberSaveable(state.user?.id) { mutableStateOf("") }
++    var telefone by rememberSaveable(state.user?.id, state.user?.phone) {
++        mutableStateOf(state.user?.phone.orEmpty())
++    }
+ 
+     Column(
+         modifier = Modifier
+@@ -164,7 +164,7 @@
+                     .padding(horizontal = 16.dp)
+                     .height(48.dp)
+                     .clickable(enabled = state.user != null && state.interestsLoaded && !state.loading && !state.saving) {
+-                        val partes = nomeCompleto.trim().split(" ", limit = 2)
++                        val partes = nomeCompleto.trim().split(Regex("\\s+"), limit = 2)
+                         val name = partes.getOrNull(0)?.takeIf { it.isNotBlank() }
+                         val surname = partes.getOrNull(1)?.takeIf { it.isNotBlank() }
+                         viewModel.save(name, surname, telefone.trim().takeIf { it.isNotBlank() })
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+@@ -106,7 +106,7 @@
+             val update = MeUpdate(
+                 name = name?.trim()?.takeIf { it.isNotEmpty() && it != user.name },
+                 surname = surname?.trim()?.takeIf { it.isNotEmpty() && it != user.surname },
+-                phone = phone?.trim()?.takeIf { it.isNotEmpty() },
++                phone = phone?.trim()?.takeIf { it.isNotEmpty() && it != user.phone },
+             )
+             val profile = if (update.name != null || update.surname != null || update.phone != null) {
+                 apiCall { container.authApi.updateMe(update) }

@@ -1,0 +1,145 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
+@@ -38,6 +38,7 @@
+     val errorMessage: String? = null,
+     val routes: List<RouteWithProgress> = emptyList(),
+     val savedPoints: List<SavedRoutePoint> = emptyList(),
++    val validatedSpotIds: Set<String>? = null,
+     val balance: Long = 0,
+ )
+ 
+@@ -56,6 +57,14 @@
+                 val userId = container.authApi.me().id
+                 withContext(Dispatchers.IO) { SavedRoutePoints(getApplication()).list(userId) }
+             }
++            val validated = if (savedPoints.getOrNull().orEmpty().isNotEmpty()) {
++                apiCall { container.gamificationApi.visits() }.getOrNull()?.items
++                    ?.filter { it.status == "validated" }
++                    ?.mapNotNull { it.touristSpotId }
++                    ?.toSet()
++            } else {
++                emptySet()
++            }
+             val routesR = apiCall { container.catalogApi.routes() }
+             val enrollmentsR = apiCall { container.gamificationApi.enrollments() }
+             val balanceR = apiCall { container.benefitsApi.balance() }
+@@ -70,6 +79,7 @@
+                 loading = false,
+                 routes = merged,
+                 savedPoints = savedPoints.getOrNull().orEmpty(),
++                validatedSpotIds = validated,
+                 balance = balanceR.getOrNull()?.balance ?: _state.value.balance,
+                 errorMessage = errorText(savedPoints) ?: errorText(routesR) ?: errorText(enrollmentsR),
+             )
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+@@ -25,7 +25,6 @@
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+-import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.LaunchedEffect
+@@ -93,9 +92,22 @@
+                 Spacer(Modifier.height(16.dp))
+                 if (state.savedPoints.isNotEmpty()) {
+                     Text("Pontos salvos", fontWeight = FontWeight.SemiBold, color = NavyText)
+-                    state.savedPoints.forEach { point ->
+-                        TextButton(onClick = { navController.navigate(Routes.detalhe(point.id)) }) {
+-                            Text(point.name)
++                    Spacer(Modifier.height(8.dp))
++                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                        state.savedPoints.forEach { point ->
++                            val visited = state.validatedSpotIds?.contains(point.id)
++                            ProgressoRotaCard(
++                                name = point.name,
++                                totalPoints = 1,
++                                visitedCount = visited?.let { if (it) 1 else 0 },
++                                statusLabel = when (visited) {
++                                    true -> "Concluída"
++                                    false -> "Visita pendente"
++                                    null -> "Presença indisponível"
++                                },
++                                statusColor = if (visited == true) GreenPrimary else CompassBrown,
++                                onOpen = { navController.navigate(Routes.detalhe(point.id)) },
++                            )
+                         }
+                     }
+                     Spacer(Modifier.height(16.dp))
+@@ -212,8 +224,29 @@
+         enrolled -> CompassBrown
+         else -> BodyText
+     }
+-    val fracao = if (item.totalPoints > 0) {
+-        item.visitedCount.toFloat() / item.totalPoints.toFloat()
++    ProgressoRotaCard(
++        name = item.route?.name ?: item.enrollment?.routeName ?: "Rota",
++        totalPoints = item.totalPoints,
++        visitedCount = item.visitedCount,
++        statusLabel = statusLabel,
++        statusColor = statusColor,
++        onOpen = onClick.takeIf { enrolled },
++        onEnroll = item.route?.id?.takeUnless { enrolled }?.let { id -> { onEnroll(id) } },
++    )
++}
++
++@Composable
++private fun ProgressoRotaCard(
++    name: String,
++    totalPoints: Int,
++    visitedCount: Int?,
++    statusLabel: String,
++    statusColor: Color,
++    onOpen: (() -> Unit)? = null,
++    onEnroll: (() -> Unit)? = null,
++) {
++    val fracao = if (totalPoints > 0) {
++        ((visitedCount ?: 0).toFloat() / totalPoints).coerceIn(0f, 1f)
+     } else 0f
+ 
+     Surface(
+@@ -222,7 +255,7 @@
+         shadowElevation = 1.dp,
+         modifier = Modifier
+             .fillMaxWidth()
+-            .then(if (enrolled) Modifier.clickable(onClick = onClick) else Modifier)
++            .then(onOpen?.let { Modifier.clickable(onClick = it) } ?: Modifier)
+     ) {
+         Column(Modifier.padding(16.dp)) {
+             Row(verticalAlignment = Alignment.CenterVertically) {
+@@ -243,14 +276,16 @@
+                 Spacer(Modifier.width(8.dp))
+                 Column(Modifier.weight(1f)) {
+                     Text(
+-                        text = item.route?.name ?: item.enrollment?.routeName ?: "Rota",
++                        text = name,
+                         fontSize = 16.sp,
+                         fontWeight = FontWeight.Bold,
+                         lineHeight = 24.sp,
+                         color = NavyText
+                     )
+                     Text(
+-                        text = "${item.visitedCount}/${item.totalPoints} pontos visitados",
++                        text = if (visitedCount == null) "Progresso indisponível"
++                        else if (totalPoints == 1) "$visitedCount/1 ponto visitado"
++                        else "$visitedCount/$totalPoints pontos visitados",
+                         fontSize = 11.sp,
+                         fontWeight = FontWeight.Medium,
+                         lineHeight = 16.sp,
+@@ -291,11 +326,11 @@
+                     color = statusColor,
+                     modifier = Modifier.weight(1f)
+                 )
+-                if (!enrolled && item.route != null) {
++                if (onEnroll != null) {
+                     Surface(
+                         shape = RoundedCornerShape(50),
+                         color = GreenPrimary,
+-                        modifier = Modifier.clickable { item.route?.id?.let(onEnroll) }
++                        modifier = Modifier.clickable(onClick = onEnroll)
+                     ) {
+                         Text(
+                             text = "Inscrever-se na rota",

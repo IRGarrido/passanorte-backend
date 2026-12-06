@@ -1,0 +1,2533 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+index 2816394..2f8f047 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+@@ -1,6 +1,5 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
+-import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+@@ -55,13 +54,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.blur
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.draw.shadow
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.platform.LocalContext
+-import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.text.SpanStyle
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.AnnotatedString
+@@ -80,13 +76,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.lifecycle.viewmodel.compose.viewModel
+ import androidx.navigation.NavHostController
+ import br.edu.uea.passanorte.PassaNorteApplication
+-import br.edu.uea.passanorte.R
+ import br.edu.uea.passanorte.Routes
+ import br.edu.uea.passanorte.data.CategoryOut
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+-import br.edu.uea.passanorte.ui.theme.CompassBrown
+-import br.edu.uea.passanorte.ui.theme.DividerBlue
+ import br.edu.uea.passanorte.ui.theme.FieldBlue
+ import br.edu.uea.passanorte.ui.theme.GreenPrimary
+ import br.edu.uea.passanorte.ui.theme.LogoRing
+@@ -96,8 +89,6 @@ import br.edu.uea.passanorte.ui.theme.NavyText
+ import br.edu.uea.passanorte.ui.viewmodels.AuthState
+ import br.edu.uea.passanorte.ui.viewmodels.AuthViewModel
+ 
+-private val Orange = Color(0xFFFE932C)
+-private val OrangeDarkText = Color(0xFF663500)
+ private val ProgressTrack = Color(0xFFD3E4FE)
+ private val FieldErrorColor = Color(0xFFB3261E)
+ 
+@@ -218,65 +209,8 @@ fun CadastroScreen(navController: NavHostController) {
+                 .padding(top = 8.dp, bottom = 24.dp),
+             horizontalAlignment = Alignment.CenterHorizontally
+         ) {
+-            Box {
+-                Box(
+-                    modifier = Modifier
+-                        .size(112.dp)
+-                        .clip(CircleShape)
+-                        .background(Color(0x3368DBA9))
+-                        .blur(12.dp)
+-                )
+-                Box(
+-                    modifier = Modifier
+-                        .offset(y = 8.dp)
+-                        .size(96.dp)
+-                        .shadow(3.dp, CircleShape)
+-                        .clip(CircleShape)
+-                        .background(Color.White),
+-                    contentAlignment = Alignment.Center
+-                ) {
+-                    Image(
+-                        painter = painterResource(R.drawable.cadastro_selo),
+-                        contentDescription = "Selo oficial",
+-                        contentScale = ContentScale.Crop,
+-                        modifier = Modifier
+-                            .fillMaxSize()
+-                            .padding(4.dp)
+-                            .clip(CircleShape)
+-                    )
+-                }
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = Orange,
+-                    shadowElevation = 1.dp,
+-                    modifier = Modifier
+-                        .align(Alignment.BottomEnd)
+-                        .offset(x = 4.dp, y = 4.dp)
+-                ) {
+-                    Row(
+-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+-                        verticalAlignment = Alignment.CenterVertically
+-                    ) {
+-                        Icon(
+-                            Icons.Rounded.Sell,
+-                            contentDescription = null,
+-                            tint = OrangeDarkText,
+-                            modifier = Modifier.size(10.dp)
+-                        )
+-                        Spacer(Modifier.size(2.dp))
+-                        Text(
+-                            text = "AMAZÔNIA",
+-                            fontSize = 10.sp,
+-                            fontWeight = FontWeight.Bold,
+-                            letterSpacing = (-0.25).sp,
+-                            color = OrangeDarkText
+-                        )
+-                    }
+-                }
+-            }
+-            Spacer(Modifier.height(12.dp))
+             Text(
+-                text = "Crie seu Passaporte Digital",
++                text = "Crie sua conta",
+                 fontSize = 28.sp,
+                 lineHeight = 36.sp,
+                 fontWeight = FontWeight.SemiBold,
+@@ -286,7 +220,7 @@ fun CadastroScreen(navController: NavHostController) {
+             )
+             Spacer(Modifier.height(4.dp))
+             Text(
+-                text = "Explore o Norte, colecione carimbos e desbloqueie recompensas culturais.",
++                text = "Explore o Norte e ganhe guaranás ao visitar pontos turísticos.",
+                 fontSize = 14.sp,
+                 lineHeight = 20.sp,
+                 letterSpacing = 0.25.sp,
+@@ -295,71 +229,7 @@ fun CadastroScreen(navController: NavHostController) {
+                 modifier = Modifier.padding(horizontal = 40.dp)
+             )
+             Spacer(Modifier.height(16.dp))
+-            // Progress indicator
+-            Surface(
+-                shape = RoundedCornerShape(32.dp),
+-                color = FieldBlue
+-            ) {
+-                Row(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .padding(8.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Box(
+-                        modifier = Modifier
+-                            .size(32.dp)
+-                            .clip(CircleShape)
+-                            .background(Mint),
+-                        contentAlignment = Alignment.Center
+-                    ) {
+-                        Icon(
+-                            Icons.Rounded.Approval,
+-                            contentDescription = null,
+-                            tint = GreenDeepCompat,
+-                            modifier = Modifier.size(16.dp)
+-                        )
+-                    }
+-                    Spacer(Modifier.size(8.dp))
+-                    Column(Modifier.weight(1f)) {
+-                        Row(
+-                            modifier = Modifier.fillMaxWidth(),
+-                            horizontalArrangement = Arrangement.SpaceBetween
+-                        ) {
+-                            Text(
+-                                text = "Edição Boas-Vindas",
+-                                fontSize = 11.sp,
+-                                fontWeight = FontWeight.SemiBold,
+-                                letterSpacing = 0.5.sp,
+-                                color = GreenPrimary
+-                            )
+-                            Text(
+-                                text = "Bônus: 1º Carimbo Grátis",
+-                                fontSize = 11.sp,
+-                                fontWeight = FontWeight.Medium,
+-                                letterSpacing = 0.5.sp,
+-                                color = CompassBrown
+-                            )
+-                        }
+-                        Spacer(Modifier.height(4.dp))
+-                        Box(
+-                            modifier = Modifier
+-                                .fillMaxWidth()
+-                                .height(6.dp)
+-                                .clip(RoundedCornerShape(50))
+-                                .background(ProgressTrack)
+-                        ) {
+-                            Box(
+-                                modifier = Modifier
+-                                    .fillMaxWidth(0.4f)
+-                                    .height(6.dp)
+-                                    .clip(RoundedCornerShape(50))
+-                                    .background(GreenPrimary)
+-                            )
+-                        }
+-                    }
+-                }
+-            }
++
+         }
+ 
+         // Form
+@@ -837,49 +707,6 @@ fun CadastroScreen(navController: NavHostController) {
+                 }
+             }
+             FieldError(errors["termos"])
+-            // Gamified reward note
+-            Surface(
+-                shape = RoundedCornerShape(32.dp),
+-                color = Color(0x26FE932C)
+-            ) {
+-                Row(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .padding(8.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Box(
+-                        modifier = Modifier
+-                            .size(28.dp)
+-                            .clip(CircleShape)
+-                            .background(Orange),
+-                        contentAlignment = Alignment.Center
+-                    ) {
+-                        Icon(
+-                            Icons.Rounded.Approval,
+-                            contentDescription = null,
+-                            tint = Color.White,
+-                            modifier = Modifier.size(14.dp)
+-                        )
+-                    }
+-                    Spacer(Modifier.size(8.dp))
+-                    val rewardText = buildAnnotatedString {
+-                        append("Seu carimbo inaugural ")
+-                        pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+-                        append("\"Desbravador do Rio Negro\"")
+-                        pop()
+-                        append(" será estampado instantaneamente!")
+-                    }
+-                    Text(
+-                        text = rewardText,
+-                        fontSize = 12.sp,
+-                        lineHeight = 15.sp,
+-                        letterSpacing = 0.5.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        color = OrangeDarkText
+-                    )
+-                }
+-            }
+             // Confirm button
+             Button(
+                 onClick = {
+@@ -929,7 +756,7 @@ fun CadastroScreen(navController: NavHostController) {
+                     )
+                     Spacer(Modifier.size(8.dp))
+                     Text(
+-                        text = "Criando passaporte…",
++                        text = "Criando conta…",
+                         fontSize = 14.sp,
+                         fontWeight = FontWeight.SemiBold,
+                         letterSpacing = 0.1.sp
+@@ -1011,7 +838,7 @@ fun CadastroScreen(navController: NavHostController) {
+             horizontalArrangement = Arrangement.Center
+         ) {
+             Text(
+-                text = "Já tem um passaporte? ",
++                text = "Já tem uma conta? ",
+                 fontSize = 14.sp,
+                 letterSpacing = 0.25.sp,
+                 color = BodyText
+@@ -1192,4 +1019,3 @@ private fun validateCadastro(
+ }
+ 
+ // alias para evitar conflito de import
+-private val GreenDeepCompat = br.edu.uea.passanorte.ui.theme.GreenDeep
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+index 121aa5a..1235ac8 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.rounded.Approval
+ import androidx.compose.material.icons.rounded.ArrowBack
+-import androidx.compose.material.icons.rounded.CalendarMonth
+ import androidx.compose.material.icons.rounded.Check
+ import androidx.compose.material.icons.rounded.ErrorOutline
+ import androidx.compose.material.icons.rounded.Flag
+@@ -37,10 +36,8 @@ import androidx.compose.material.icons.rounded.GpsFixed
+ import androidx.compose.material.icons.rounded.GpsOff
+ import androidx.compose.material.icons.rounded.Leaderboard
+ import androidx.compose.material.icons.rounded.Map
+-import androidx.compose.material.icons.rounded.MilitaryTech
+ import androidx.compose.material.icons.rounded.Navigation
+ import androidx.compose.material.icons.rounded.NotificationsNone
+-import androidx.compose.material.icons.rounded.WorkspacePremium
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Surface
+@@ -49,7 +46,6 @@ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+@@ -61,7 +57,6 @@ import androidx.compose.ui.text.SpanStyle
+ import androidx.compose.ui.text.buildAnnotatedString
+ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.font.FontWeight
+-import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.withStyle
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+@@ -89,8 +84,6 @@ import br.edu.uea.passanorte.ui.theme.NavyText
+ import br.edu.uea.passanorte.ui.viewmodels.CheckinUiState
+ import br.edu.uea.passanorte.ui.viewmodels.CheckinViewModel
+ import coil.compose.AsyncImage
+-import java.time.LocalTime
+-import java.time.format.DateTimeFormatter
+ 
+ private val OnlineGreen = Color(0xFF00855D)
+ private val DarkOverlay = Color(0xFF213145)
+@@ -167,9 +160,6 @@ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+                     locating = state.locating,
+                     submitting = state.submitting,
+                     result = state.result,
+-                    inside = state.inside,
+-                    rejectedMessage = state.rejectedMessage,
+-                    errorMessage = state.errorMessage,
+                 )
+                 state.locationMessage?.let { Text(it, color = BodyText) }
+                 state.result?.let { result ->
+@@ -202,7 +192,6 @@ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+                         }
+                     },
+                 )
+-                AuthenticityNotice()
+             }
+         }
+         PassaNorteBottomBar(currentRoute = "") { route ->
+@@ -365,7 +354,7 @@ private fun TituloSection() {
+         )
+         Spacer(Modifier.height(4.dp))
+         Text(
+-            text = "Confirme sua localização para estampar seu passaporte digital.",
++            text = "Confirme sua localização para registrar a visita.",
+             fontSize = 14.sp,
+             lineHeight = 20.sp,
+             letterSpacing = 0.25.sp,
+@@ -584,9 +573,6 @@ private fun ValidationModule(
+     locating: Boolean,
+     submitting: Boolean,
+     result: VisitResult?,
+-    inside: Boolean,
+-    rejectedMessage: String?,
+-    errorMessage: String?,
+ ) {
+     val success = result?.status == "validated"
+     Surface(
+@@ -668,10 +654,11 @@ private fun ValidationModule(
+                             }
+                             Text(
+                                 text = when {
+-                                    submitting -> "Registrando visita no passaporte..."
++                                    submitting -> "Registrando visita..."
+                                     locating -> "Aguardando sinal de GPS para validar a presença..."
+                                     position == null -> "Atualize a localização para validar a presença."
+-                                    success -> "Presença confirmada no perímetro. Carimbo registrado!"
++                                    result?.alreadyVisited == true -> "Visita já registrada."
++                                    success -> "Visita registrada."
+                                     else -> "Validando presença no perímetro (${spot?.toleranceRadiusM ?: 100}m) via GPS..."
+                                 },
+                                 fontSize = 12.sp,
+@@ -683,272 +670,7 @@ private fun ValidationModule(
+                         }
+                     }
+                 }
+-                Spacer(Modifier.height(16.dp))
+-                if (success && spot != null) {
+-                    StampReveal(spot = spot, result = result)
+-                } else {
+-                    StampPending(inside = inside)
+-                }
+-            }
+-        }
+-    }
+-}
+ 
+-@Composable
+-private fun StampPending(inside: Boolean) {
+-    Surface(
+-        shape = RoundedCornerShape(32.dp),
+-        color = FieldBlue.copy(alpha = 0.4f)
+-    ) {
+-        Column(
+-            modifier = Modifier
+-                .fillMaxWidth()
+-                .padding(24.dp),
+-            horizontalAlignment = Alignment.CenterHorizontally
+-        ) {
+-            Box(
+-                modifier = Modifier
+-                    .size(112.dp)
+-                    .clip(CircleShape)
+-                    .background(Color.White),
+-                contentAlignment = Alignment.Center
+-            ) {
+-                Box(
+-                    modifier = Modifier
+-                        .fillMaxSize()
+-                        .padding(8.dp)
+-                        .clip(CircleShape)
+-                        .background(FieldBlue.copy(alpha = 0.3f)),
+-                    contentAlignment = Alignment.Center
+-                ) {
+-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+-                        Icon(
+-                            Icons.Rounded.MilitaryTech,
+-                            contentDescription = null,
+-                            tint = CompassBrown,
+-                            modifier = Modifier.size(width = 15.dp, height = 30.dp)
+-                        )
+-                        Spacer(Modifier.height(3.dp))
+-                        Text(
+-                            text = "CARIMBO",
+-                            fontSize = 9.sp,
+-                            fontWeight = FontWeight.Bold,
+-                            lineHeight = 13.5.sp,
+-                            letterSpacing = 0.45.sp,
+-                            color = CompassBrown
+-                        )
+-                    }
+-                }
+-            }
+-            Spacer(Modifier.height(16.dp))
+-            Text(
+-                text = "Carimbo aguardando confirmação",
+-                fontSize = 16.sp,
+-                fontWeight = FontWeight.Bold,
+-                lineHeight = 24.sp,
+-                letterSpacing = 0.15.sp,
+-                color = NavyText,
+-                textAlign = TextAlign.Center
+-            )
+-            Spacer(Modifier.height(4.dp))
+-            Text(
+-                text = if (inside) {
+-                    "Você parece estar perto do ponto. Confirme para validar a visita."
+-                } else {
+-                    "A distância é uma estimativa. O servidor valida o perímetro."
+-                },
+-                fontSize = 12.sp,
+-                lineHeight = 18.sp,
+-                letterSpacing = 0.25.sp,
+-                color = BodyText,
+-                textAlign = TextAlign.Center
+-            )
+-        }
+-    }
+-}
+-
+-@Composable
+-private fun StampReveal(spot: TouristSpotDetail, result: VisitResult) {
+-    val revealedAt = remember {
+-        LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+-    }
+-    Surface(
+-        shape = RoundedCornerShape(32.dp),
+-        color = FieldBlue.copy(alpha = 0.4f)
+-    ) {
+-        Column(
+-            modifier = Modifier
+-                .fillMaxWidth()
+-                .padding(24.dp),
+-            horizontalAlignment = Alignment.CenterHorizontally
+-        ) {
+-            Box {
+-                Box(
+-                    modifier = Modifier
+-                        .size(112.dp)
+-                        .clip(CircleShape)
+-                        .background(Color.White),
+-                    contentAlignment = Alignment.Center
+-                ) {
+-                    Box(
+-                        modifier = Modifier
+-                            .fillMaxSize()
+-                            .padding(8.dp)
+-                            .clip(CircleShape)
+-                            .background(FieldBlue.copy(alpha = 0.3f)),
+-                        contentAlignment = Alignment.Center
+-                    ) {
+-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+-                            Icon(
+-                                Icons.Rounded.MilitaryTech,
+-                                contentDescription = null,
+-                                tint = CompassBrown,
+-                                modifier = Modifier.size(width = 15.dp, height = 30.dp)
+-                            )
+-                            Spacer(Modifier.height(3.dp))
+-                            Text(
+-                                text = "CARIMBO",
+-                                fontSize = 9.sp,
+-                                fontWeight = FontWeight.Bold,
+-                                lineHeight = 13.5.sp,
+-                                letterSpacing = 0.45.sp,
+-                                color = CompassBrown
+-                            )
+-                        }
+-                    }
+-                }
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = CompassBrown,
+-                    modifier = Modifier
+-                        .align(Alignment.TopCenter)
+-                        .offset(x = (-6).dp, y = (-6).dp)
+-                ) {
+-                    Text(
+-                        text = "OFICIAL",
+-                        fontSize = 8.sp,
+-                        fontWeight = FontWeight.Bold,
+-                        lineHeight = 12.sp,
+-                        letterSpacing = (-0.2).sp,
+-                        color = Color.White,
+-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+-                    )
+-                }
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = GreenPrimary,
+-                    shadowElevation = 1.dp,
+-                    modifier = Modifier
+-                        .align(Alignment.BottomEnd)
+-                        .offset(x = 4.dp, y = 8.dp)
+-                ) {
+-                    Row(
+-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+-                        verticalAlignment = Alignment.CenterVertically
+-                    ) {
+-                        Icon(
+-                            Icons.Rounded.Check,
+-                            contentDescription = null,
+-                            tint = Color.White,
+-                            modifier = Modifier.size(11.dp)
+-                        )
+-                        Spacer(Modifier.width(2.dp))
+-                        Text(
+-                            text = "Validado",
+-                            fontSize = 10.sp,
+-                            fontWeight = FontWeight.Bold,
+-                            lineHeight = 15.sp,
+-                            color = Color.White
+-                        )
+-                    }
+-                }
+-            }
+-            Spacer(Modifier.height(16.dp))
+-            Surface(
+-                shape = RoundedCornerShape(50),
+-                color = Color(0xFFFFDCC3)
+-            ) {
+-                Row(
+-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Icon(
+-                        Icons.Rounded.WorkspacePremium,
+-                        contentDescription = null,
+-                        tint = Color(0xFF2F1500),
+-                        modifier = Modifier.size(13.dp)
+-                    )
+-                    Spacer(Modifier.width(6.dp))
+-                    Text(
+-                        text = "Saldo atual: ${result.balance ?: 0} guaranás",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Bold,
+-                        lineHeight = 16.sp,
+-                        letterSpacing = 0.5.sp,
+-                        color = Color(0xFF2F1500)
+-                    )
+-                }
+-            }
+-            Spacer(Modifier.height(8.dp))
+-            Text(
+-                text = spot.name,
+-                fontSize = 16.sp,
+-                fontWeight = FontWeight.Bold,
+-                lineHeight = 24.sp,
+-                letterSpacing = 0.15.sp,
+-                color = NavyText,
+-                textAlign = TextAlign.Center
+-            )
+-            Text(
+-                text = spot.categories.firstOrNull()?.name ?: "Ponto Turístico",
+-                fontSize = 11.sp,
+-                fontWeight = FontWeight.Medium,
+-                lineHeight = 16.sp,
+-                letterSpacing = 0.5.sp,
+-                color = BodyText
+-            )
+-            if (result.alreadyVisited) {
+-                Spacer(Modifier.height(8.dp))
+-                Surface(
+-                    shape = RoundedCornerShape(6.dp),
+-                    color = RejectionAmber
+-                ) {
+-                    Text(
+-                        text = "Carimbo já registrado nesta visita anterior",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.SemiBold,
+-                        lineHeight = 16.sp,
+-                        letterSpacing = 0.25.sp,
+-                        color = RejectionAmberText,
+-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+-                    )
+-                }
+-            }
+-            Spacer(Modifier.height(8.dp))
+-            Surface(
+-                shape = RoundedCornerShape(50),
+-                color = LogoRing
+-            ) {
+-                Row(
+-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Icon(
+-                        Icons.Rounded.CalendarMonth,
+-                        contentDescription = null,
+-                        tint = BodyText,
+-                        modifier = Modifier.size(12.dp)
+-                    )
+-                    Spacer(Modifier.width(8.dp))
+-                    Text(
+-                        text = "Registro: Hoje, $revealedAt",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        lineHeight = 16.sp,
+-                        letterSpacing = 0.5.sp,
+-                        color = BodyText
+-                    )
+-                }
+             }
+         }
+     }
+@@ -1195,7 +917,7 @@ private fun ActionButtons(
+                     }
+                     Spacer(Modifier.width(8.dp))
+                     Text(
+-                        text = if (submitting) "Registrando visita..." else "Confirmar & Registrar no Passaporte",
++                        text = if (submitting) "Registrando visita..." else "Confirmar visita",
+                         fontSize = 14.sp,
+                         fontWeight = FontWeight.SemiBold,
+                         lineHeight = 20.sp,
+@@ -1235,30 +957,3 @@ private fun ActionButtons(
+         }
+     }
+ }
+-
+-@Composable
+-private fun AuthenticityNotice() {
+-    Row(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(horizontal = 16.dp, vertical = 4.dp),
+-        horizontalArrangement = Arrangement.Center,
+-        verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        Icon(
+-            Icons.Rounded.WorkspacePremium,
+-            contentDescription = null,
+-            tint = BodyText,
+-            modifier = Modifier.size(13.dp)
+-        )
+-        Spacer(Modifier.width(4.dp))
+-        Text(
+-            text = "Validação criptografada por geolocalização e carimbo anti-fraude.",
+-            fontSize = 11.sp,
+-            fontWeight = FontWeight.Medium,
+-            lineHeight = 16.sp,
+-            letterSpacing = 0.5.sp,
+-            color = BodyText
+-        )
+-    }
+-}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
+index 3490aec..9e6bfca 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
+@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Close
+ import androidx.compose.material.icons.rounded.NotificationsNone
+ import androidx.compose.material.icons.rounded.Schedule
+ import androidx.compose.material.icons.rounded.Share
+-import androidx.compose.material.icons.rounded.Star
+ import androidx.compose.material.icons.rounded.VolunteerActivism
+ import androidx.compose.material.icons.rounded.WorkspacePremium
+ import androidx.compose.material3.Icon
+@@ -42,9 +41,7 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.blur
+ import androidx.compose.ui.draw.clip
+-import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.text.SpanStyle
+@@ -67,17 +64,12 @@ import br.edu.uea.passanorte.ui.theme.CompassBrown
+ import br.edu.uea.passanorte.ui.theme.DividerBlue
+ import br.edu.uea.passanorte.ui.theme.FieldBlue
+ import br.edu.uea.passanorte.ui.theme.GreenPrimary
+-import br.edu.uea.passanorte.ui.theme.LogoRing
+ import br.edu.uea.passanorte.ui.theme.NavyText
+ import br.edu.uea.passanorte.ui.viewmodels.ConclusaoUiState
+ import br.edu.uea.passanorte.ui.viewmodels.ConclusaoViewModel
+ import br.edu.uea.passanorte.ui.viewmodels.RouteStage
+ 
+ private val Mint = Color(0xFF85F8C4)
+-private val Orange = Color(0xFFFE932C)
+-private val GoldLight = Color(0xFFFFD778)
+-private val GoldMid = Color(0xFFE49B14)
+-private val GoldDark = Color(0xFF975800)
+ 
+ @Composable
+ fun ConclusaoRotaScreen(navController: NavHostController, routeId: String?) {
+@@ -113,7 +105,7 @@ private fun ConclusaoContent(navController: NavHostController, state: ConclusaoU
+     val route = state.route
+     val completed = state.enrollment?.status == "completed"
+     val totalPoints = route?.points?.size ?: state.stages.size
+-    val stampedCount = state.stages.count { it.stamped }
++    val visitedCount = state.stages.count { it.visited }
+ 
+     Box(
+         modifier = Modifier
+@@ -153,8 +145,7 @@ private fun ConclusaoContent(navController: NavHostController, state: ConclusaoU
+         ) {
+             Header()
+             TopPillRow(completed = completed, onClose = { navController.popBackStack() })
+-            CongratsSection(state, completed, totalPoints, stampedCount)
+-            MedalSection(routeName = route?.name ?: state.enrollment?.routeName, completed = completed)
++            CongratsSection(state, completed, totalPoints, visitedCount)
+             RewardCard(state = state, completed = completed)
+             EtapasCard(stages = state.stages)
+             if (state.errorMessage != null) {
+@@ -171,7 +162,7 @@ private fun ConclusaoContent(navController: NavHostController, state: ConclusaoU
+             }
+             ActionButtons(
+                 routeName = route?.name ?: state.enrollment?.routeName,
+-                stampedCount = stampedCount,
++                visitedCount = visitedCount,
+                 totalPoints = totalPoints,
+                 onExplorar = {
+                     navController.navigate(Routes.HOME) {
+@@ -296,7 +287,7 @@ private fun CongratsSection(
+     state: ConclusaoUiState,
+     completed: Boolean,
+     totalPoints: Int,
+-    stampedCount: Int
++    visitedCount: Int
+ ) {
+     val routeName = state.route?.name ?: state.enrollment?.routeName ?: "sua rota"
+     Column(
+@@ -350,7 +341,7 @@ private fun CongratsSection(
+                     }
+                     append(".")
+                 } else {
+-                    append("Você já visitou $stampedCount de $totalPoints pontos da rota ")
++                    append("Você já visitou $visitedCount de $totalPoints pontos da rota ")
+                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = GreenPrimary)) {
+                         append("\"$routeName\"")
+                     }
+@@ -367,160 +358,6 @@ private fun CongratsSection(
+     }
+ }
+ 
+-@Composable
+-private fun MedalSection(routeName: String?, completed: Boolean) {
+-    Column(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(horizontal = 16.dp, vertical = 16.dp),
+-        horizontalAlignment = Alignment.CenterHorizontally
+-    ) {
+-        Box(contentAlignment = Alignment.BottomCenter) {
+-            Box(
+-                modifier = Modifier
+-                    .size(224.dp)
+-                    .clip(CircleShape)
+-                    .background(
+-                        Brush.linearGradient(
+-                            listOf(
+-                                Color(0x4DFE932C),
+-                                Color(0x66FFDCC3),
+-                                Color(0x3385F8C4)
+-                            )
+-                        )
+-                    ),
+-                contentAlignment = Alignment.Center
+-            ) {
+-                Box(
+-                    modifier = Modifier
+-                        .size(192.dp)
+-                        .clip(CircleShape)
+-                        .background(
+-                            Brush.verticalGradient(
+-                                listOf(GoldLight, GoldMid, GoldDark),
+-                                startY = 0f,
+-                                endY = Float.POSITIVE_INFINITY
+-                            )
+-                        )
+-                        .padding(12.dp),
+-                    contentAlignment = Alignment.Center
+-                ) {
+-                    Box(
+-                        modifier = Modifier
+-                            .fillMaxSize()
+-                            .clip(CircleShape)
+-                            .background(Color.White),
+-                        contentAlignment = Alignment.Center
+-                    ) {
+-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+-                            Image(
+-                                painter = painterResource(R.drawable.medal_logo),
+-                                contentDescription = null,
+-                                modifier = Modifier.size(45.dp)
+-                            )
+-                            Spacer(Modifier.height(4.dp))
+-                            Row(verticalAlignment = Alignment.CenterVertically) {
+-                                Icon(
+-                                    Icons.Rounded.Star,
+-                                    contentDescription = null,
+-                                    tint = CompassBrown,
+-                                    modifier = Modifier.size(11.dp)
+-                                )
+-                                Spacer(Modifier.width(4.dp))
+-                                Text(
+-                                    text = "HONRA DO NORTE",
+-                                    fontSize = 11.sp,
+-                                    fontWeight = FontWeight.Medium,
+-                                    letterSpacing = 0.55.sp,
+-                                    color = CompassBrown
+-                                )
+-                                Spacer(Modifier.width(4.dp))
+-                                Icon(
+-                                    Icons.Rounded.Star,
+-                                    contentDescription = null,
+-                                    tint = CompassBrown,
+-                                    modifier = Modifier.size(11.dp)
+-                                )
+-                            }
+-                            Spacer(Modifier.height(2.dp))
+-                            Text(
+-                                text = "MANAUS • AM",
+-                                fontSize = 11.sp,
+-                                fontWeight = FontWeight.Medium,
+-                                letterSpacing = (-0.275).sp,
+-                                color = BodyText
+-                            )
+-                        }
+-                    }
+-                }
+-            }
+-            Surface(
+-                shape = RoundedCornerShape(50),
+-                shadowElevation = 4.dp,
+-                modifier = Modifier.offset(y = (-8).dp)
+-            ) {
+-                Row(
+-                    modifier = Modifier
+-                        .background(
+-                            Brush.horizontalGradient(
+-                                listOf(CompassBrown, Orange, CompassBrown)
+-                            )
+-                        )
+-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Icon(
+-                        Icons.Rounded.WorkspacePremium,
+-                        contentDescription = null,
+-                        tint = Color.White,
+-                        modifier = Modifier.size(15.dp)
+-                    )
+-                    Spacer(Modifier.width(6.dp))
+-                    Text(
+-                        text = "ROTA ${routeName ?: "DESCONHECIDA"}".uppercase(),
+-                        fontSize = 12.sp,
+-                        fontWeight = FontWeight.Bold,
+-                        lineHeight = 16.sp,
+-                        letterSpacing = 0.6.sp,
+-                        color = Color.White,
+-                        maxLines = 1
+-                    )
+-                }
+-            }
+-        }
+-        Spacer(Modifier.height(16.dp))
+-        Surface(
+-            shape = RoundedCornerShape(50),
+-            color = FieldBlue
+-        ) {
+-            Row(
+-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+-                verticalAlignment = Alignment.CenterVertically
+-            ) {
+-                Box(
+-                    Modifier
+-                        .size(8.dp)
+-                        .clip(CircleShape)
+-                        .background(CompassBrown)
+-                )
+-                Spacer(Modifier.width(8.dp))
+-                Text(
+-                    text = if (completed) {
+-                        "Insígnia Rara • Adicionada à sua galeria"
+-                    } else {
+-                        "Conclua todos os pontos para garantir sua insígnia"
+-                    },
+-                    fontSize = 11.sp,
+-                    fontWeight = FontWeight.Medium,
+-                    lineHeight = 16.sp,
+-                    letterSpacing = 0.5.sp,
+-                    color = BodyText
+-                )
+-            }
+-        }
+-    }
+-}
+-
+ @Composable
+ private fun RewardCard(state: ConclusaoUiState, completed: Boolean) {
+     Surface(
+@@ -612,7 +449,7 @@ private fun RewardCard(state: ConclusaoUiState, completed: Boolean) {
+ 
+ @Composable
+ private fun EtapasCard(stages: List<RouteStage>) {
+-    val stampedCount = stages.count { it.stamped }
++    val visitedCount = stages.count { it.visited }
+     Surface(
+         shape = RoundedCornerShape(32.dp),
+         color = FieldBlue,
+@@ -626,7 +463,7 @@ private fun EtapasCard(stages: List<RouteStage>) {
+                 verticalAlignment = Alignment.CenterVertically
+             ) {
+                 Text(
+-                    text = "Pontos da Rota (${stampedCount}/${stages.size})",
++                    text = "Pontos da Rota (${visitedCount}/${stages.size})",
+                     fontSize = 16.sp,
+                     fontWeight = FontWeight.Bold,
+                     lineHeight = 24.sp,
+@@ -636,7 +473,7 @@ private fun EtapasCard(stages: List<RouteStage>) {
+                 )
+                 if (stages.isNotEmpty()) {
+                     Text(
+-                        text = "${stampedCount * 100 / stages.size}% Completa",
++                        text = "${visitedCount * 100 / stages.size}% Completa",
+                         fontSize = 11.sp,
+                         fontWeight = FontWeight.Bold,
+                         lineHeight = 16.sp,
+@@ -672,13 +509,13 @@ private fun EtapaRow(stage: RouteStage) {
+                 modifier = Modifier
+                     .size(32.dp)
+                     .clip(CircleShape)
+-                    .background(if (stage.stamped) Mint else DividerBlue),
++                    .background(if (stage.visited) Mint else DividerBlue),
+                 contentAlignment = Alignment.Center
+             ) {
+                 Icon(
+-                    if (stage.stamped) Icons.Rounded.Check else Icons.Rounded.Schedule,
++                    if (stage.visited) Icons.Rounded.Check else Icons.Rounded.Schedule,
+                     contentDescription = null,
+-                    tint = if (stage.stamped) GreenPrimary else BodyText,
++                    tint = if (stage.visited) GreenPrimary else BodyText,
+                     modifier = Modifier.size(14.dp)
+                 )
+             }
+@@ -693,18 +530,18 @@ private fun EtapaRow(stage: RouteStage) {
+                     color = NavyText
+                 )
+                 Text(
+-                    text = if (stage.stamped) "Carimbado com sucesso" else "Pendente",
++                    text = if (stage.visited) "Visitado" else "Pendente",
+                     fontSize = 11.sp,
+                     fontWeight = FontWeight.Medium,
+                     lineHeight = 16.sp,
+                     letterSpacing = 0.5.sp,
+-                    color = if (stage.stamped) BodyText else CompassBrown
++                    color = if (stage.visited) BodyText else CompassBrown
+                 )
+             }
+             Icon(
+                 Icons.Rounded.Approval,
+                 contentDescription = null,
+-                tint = if (stage.stamped) CompassBrown else BodyText.copy(alpha = 0.4f),
++                tint = if (stage.visited) CompassBrown else BodyText.copy(alpha = 0.4f),
+                 modifier = Modifier.size(19.dp)
+             )
+         }
+@@ -714,7 +551,7 @@ private fun EtapaRow(stage: RouteStage) {
+ @Composable
+ private fun ActionButtons(
+     routeName: String?,
+-    stampedCount: Int,
++    visitedCount: Int,
+     totalPoints: Int,
+     onExplorar: () -> Unit
+ ) {
+@@ -733,7 +570,7 @@ private fun ActionButtons(
+                 .height(48.dp)
+                 .clickable {
+                     val rota = routeName ?: "minha rota"
+-                    val text = "Acabei de visitar $stampedCount de $totalPoints pontos da " +
++                    val text = "Acabei de visitar $visitedCount de $totalPoints pontos da " +
+                         "rota \"$rota\" no app PassaNorte! #PassaNorte"
+                     val send = Intent(Intent.ACTION_SEND).apply {
+                         type = "text/plain"
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+index a4b6fd1..135486b 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+@@ -26,13 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+-import androidx.compose.material.icons.rounded.Approval
+ import androidx.compose.material.icons.rounded.Event
+ import androidx.compose.material.icons.rounded.Favorite
+ import androidx.compose.material.icons.rounded.FavoriteBorder
+ import androidx.compose.material.icons.rounded.GpsFixed
+ import androidx.compose.material.icons.rounded.HistoryEdu
+-import androidx.compose.material.icons.rounded.Navigation
+ import androidx.compose.material.icons.rounded.Schedule
+ import androidx.compose.material.icons.rounded.Share
+ import androidx.compose.material3.CircularProgressIndicator
+@@ -73,7 +71,7 @@ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.DividerBlue
+ import br.edu.uea.passanorte.ui.theme.FieldBlue
+ import br.edu.uea.passanorte.ui.theme.GreenPrimary
+-import br.edu.uea.passanorte.ui.theme.MutedText
++import br.edu.uea.passanorte.ui.theme.Mint
+ import br.edu.uea.passanorte.ui.theme.NavyText
+ import br.edu.uea.passanorte.ui.viewmodels.SpotDetailViewModel
+ import coil.compose.AsyncImage
+@@ -82,8 +80,6 @@ import java.time.ZoneId
+ import java.time.format.DateTimeFormatter
+ import java.util.Locale
+ 
+-private val Orange = Color(0xFFFE932C)
+-private val OrangeDarkText = Color(0xFF663500)
+ private val BlueLink = Color(0xFF006194)
+ private val MintSoft = Color(0x4D68DBA9)
+ private val MintSoft30 = Color(0x4D68DBA9)
+@@ -328,28 +324,13 @@ private fun HeroSection(
+                         )
+                     }
+                 }
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = if (visited) GreenPrimary else Orange,
+-                    shadowElevation = 1.dp
+-                ) {
+-                    Row(
+-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
+-                        verticalAlignment = Alignment.CenterVertically
+-                    ) {
+-                        Icon(
+-                            Icons.Rounded.Approval,
+-                            contentDescription = null,
+-                            tint = if (visited) Color(0xFF002114) else OrangeDarkText,
+-                            modifier = Modifier.size(11.dp)
+-                        )
+-                        Spacer(Modifier.width(4.dp))
++                if (visited) {
++                    Surface(shape = RoundedCornerShape(50), color = Mint) {
+                         Text(
+-                            text = if (visited) "Carimbo coletado ✓" else "Vale Carimbo",
++                            text = "Visita registrada",
+                             fontSize = 11.sp,
+-                            fontWeight = FontWeight.Bold,
+-                            lineHeight = 16.sp,
+-                            color = if (visited) Color(0xFF002114) else OrangeDarkText
++                            color = NavyText,
++                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                         )
+                     }
+                 }
+@@ -423,7 +404,7 @@ private fun CheckinCard(onCheckin: () -> Unit) {
+                     Spacer(Modifier.width(8.dp))
+                     Column {
+                         Text(
+-                            text = "Selo Presencial",
++                            text = "Check-in presencial",
+                             fontSize = 16.sp,
+                             fontWeight = FontWeight.SemiBold,
+                             lineHeight = 24.sp,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+index 5cfc5f0..a888495 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.heightIn
+-import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+@@ -28,13 +27,10 @@ import androidx.compose.foundation.text.BasicTextField
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.rounded.AccountBalance
+-import androidx.compose.material.icons.rounded.Approval
+ import androidx.compose.material.icons.rounded.ArrowForward
+ import androidx.compose.material.icons.rounded.ConfirmationNumber
+ import androidx.compose.material.icons.rounded.Explore
+ import androidx.compose.material.icons.rounded.FavoriteBorder
+-import androidx.compose.material.icons.rounded.HourglassTop
+-import androidx.compose.material.icons.rounded.Lightbulb
+ import androidx.compose.material.icons.rounded.NotificationsNone
+ import androidx.compose.material.icons.rounded.Restaurant
+ import androidx.compose.material.icons.rounded.Schedule
+@@ -55,10 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.blur
+ import androidx.compose.ui.draw.clip
+-import androidx.compose.ui.draw.drawBehind
+-import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.vector.ImageVector
+@@ -82,15 +75,12 @@ import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.CompassBrown
+-import br.edu.uea.passanorte.ui.theme.DividerBlue
+ import br.edu.uea.passanorte.ui.theme.FieldBlue
+ import br.edu.uea.passanorte.ui.theme.GreenPrimary
+ import br.edu.uea.passanorte.ui.theme.LogoRing
+ import br.edu.uea.passanorte.ui.theme.Mint
+ import br.edu.uea.passanorte.ui.theme.NavyText
+ 
+-private val Orange = Color(0xFFFE932C)
+-private val OrangeDarkText = Color(0xFF663500)
+ private val EventGreen = Color(0xFF00855D)
+ private val NightOverlay = Color(0xFF213145)
+ private val CardOverlay = Color(0xB30B1C30)
+@@ -101,9 +91,6 @@ private data class Ponto(
+     val imageRes: Int? = null,
+     val imageUrl: String? = null,
+     val categoria: String,
+-    val carimbo: String,
+-    val carimboBg: Color,
+-    val carimboText: Color,
+     val distancia: String,
+     val nota: String,
+     val avaliacoes: String,
+@@ -117,89 +104,11 @@ private data class Ponto(
+     val rodapeIcon: ImageVector
+ )
+ 
+-private val pontos = listOf(
+-    Ponto(
+-        imageRes = R.drawable.ponto_teatro,
+-        categoria = "Patrimônio Histórico",
+-        carimbo = "Vale Carimbo Ouro",
+-        carimboBg = Orange,
+-        carimboText = OrangeDarkText,
+-        distancia = "A 1.2 km de você",
+-        nota = "4.9",
+-        avaliacoes = "(1.4k)",
+-        nome = "Teatro Amazonas",
+-        status = "Aberto hoje até 17h",
+-        statusBg = Mint.copy(alpha = 0.3f),
+-        statusDot = GreenPrimary,
+-        statusText = GreenPrimary,
+-        descricao = "Inaugurado em 1896, o principal símbolo da era da borracha reúne peças teatrais, visitas guiadas e",
+-        rodape = "Carimbo digital instantâneo",
+-        rodapeIcon = Icons.Rounded.Approval
+-    ),
+-    Ponto(
+-        imageRes = R.drawable.ponto_aguas,
+-        categoria = "Ecoturismo",
+-        carimbo = "Carimbo de Rota",
+-        carimboBg = Color(0xFFCCE5FF),
+-        carimboText = Color(0xFF001D31),
+-        distancia = "A 8.5 km",
+-        nota = "4.9",
+-        avaliacoes = "(980)",
+-        nome = "Encontro das Águas",
+-        status = "Passeios abertos",
+-        statusBg = Mint.copy(alpha = 0.3f),
+-        statusDot = GreenPrimary,
+-        statusText = GreenPrimary,
+-        descricao = "Fenômeno natural raro onde as águas escuras do Rio Negro e barrentas do Rio Solimões correm…",
+-        rodape = "Passeio fluvial com guia",
+-        rodapeIcon = Icons.Rounded.Water
+-    ),
+-    Ponto(
+-        imageRes = R.drawable.ponto_mercado,
+-        categoria = "Gastronomia & Artesanato",
+-        carimbo = "Carimbo Prata",
+-        carimboBg = Color(0xFFFFDCC3),
+-        carimboText = Color(0xFF2F1500),
+-        distancia = "A 2.0 km",
+-        nota = "4.7",
+-        avaliacoes = "(820)",
+-        nome = "Mercado Adolpho Lisboa",
+-        status = "Aberto",
+-        statusBg = Mint.copy(alpha = 0.3f),
+-        statusDot = GreenPrimary,
+-        statusText = GreenPrimary,
+-        descricao = "Inspirado no Les Halles de Paris, reúne ervas medicinais, peixes amazônicos frescos,…",
+-        rodape = "Degustação e compras",
+-        rodapeIcon = Icons.Rounded.Restaurant
+-    ),
+-    Ponto(
+-        imageRes = R.drawable.ponto_bosque,
+-        categoria = "Fauna & Flora",
+-        carimbo = "Carimbo Ecológico",
+-        carimboBg = Mint,
+-        carimboText = Color(0xFF002114),
+-        distancia = "A 5.4 km",
+-        nota = "4.8",
+-        avaliacoes = "(630)",
+-        nome = "Bosque da Ciência",
+-        status = "Fecha às 16h30",
+-        statusBg = Color(0xFFFFDAD6),
+-        statusDot = Color(0xFFBA1A1A),
+-        statusText = Color(0xFF93000A),
+-        descricao = "Área de preservação do INPA em meio à cidade com trilhas ecológicas, peixes-boi, ariranhas e…",
+-        rodape = "Trilha auto-guiada",
+-        rodapeIcon = Icons.Rounded.HourglassTop
+-    )
+-)
+-
+ private fun TouristSpot.toPonto(distancia: String?): Ponto = Ponto(
+     spotId = id,
+     imageRes = R.drawable.ponto_teatro,
+     imageUrl = imageUrl,
+     categoria = categories.firstOrNull()?.name ?: "Ponto Turístico",
+-    carimbo = "Vale Carimbo",
+-    carimboBg = Orange,
+-    carimboText = OrangeDarkText,
+     distancia = distancia ?: "Toque para explorar",
+     nota = "",
+     avaliacoes = "",
+@@ -239,7 +148,7 @@ fun HomeScreen(navController: NavHostController) {
+                 .verticalScroll(rememberScrollState())
+                 .padding(top = 88.dp, bottom = 120.dp)
+         ) {
+-            TrackerWidget(state.stampCount, state.balance?.balance ?: 0)
++            SaldoGuaranas(state.balance?.balance)
+             Spacer(Modifier.height(16.dp))
+             SearchBar(state.query) { viewModel.onQueryChange(it) }
+             FilterChips(filtros, filtroSelecionado) {
+@@ -267,7 +176,6 @@ fun HomeScreen(navController: NavHostController) {
+                     PontoCard(ponto) { navController.navigate(Routes.detalhe(ponto.spotId)) }
+                 }
+             }
+-            TipCard()
+         }
+         Header(modifier = Modifier.align(Alignment.TopCenter))
+         Box(Modifier.align(Alignment.BottomCenter)) {
+@@ -358,143 +266,29 @@ private fun Header(modifier: Modifier = Modifier) {
+ }
+ 
+ @Composable
+-private fun TrackerWidget(carimbos: Int = 0, saldo: Long = 0) {
+-    val total = 12
+-    val progresso = (carimbos.coerceAtLeast(0) / total.toFloat()).coerceIn(0f, 1f)
++private fun SaldoGuaranas(saldo: Long?) {
+     Surface(
+-        shape = RoundedCornerShape(32.dp),
++        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
++        shape = RoundedCornerShape(24.dp),
+         color = Color.White,
+-        shadowElevation = 2.dp,
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(horizontal = 16.dp)
++        shadowElevation = 1.dp,
+     ) {
+-        Column(
+-            Modifier
+-                .padding(16.dp)
+-                // Warm decorative glow (Figma 1:327), desenhado sem afetar o layout
+-                .drawBehind {
+-                    drawCircle(
+-                        brush = Brush.radialGradient(
+-                            colors = listOf(Color(0x66FFDCC3), Color(0x00FFDCC3)),
+-                            center = Offset(size.width + 16.dp.toPx(), size.height + 40.dp.toPx()),
+-                            radius = 48.dp.toPx()
+-                        ),
+-                        radius = 48.dp.toPx(),
+-                        center = Offset(size.width + 16.dp.toPx(), size.height + 40.dp.toPx())
+-                    )
+-                }
+-        ) {
+-            Row(verticalAlignment = Alignment.CenterVertically) {
+-                Box(
+-                    modifier = Modifier
+-                        .size(48.dp)
+-                        .clip(CircleShape)
+-                        .background(Mint),
+-                    contentAlignment = Alignment.Center
+-                ) {
+-                    Icon(
+-                        Icons.Rounded.Approval,
+-                        contentDescription = null,
+-                        tint = Color(0xFF002114),
+-                        modifier = Modifier.size(24.dp)
+-                    )
+-                }
+-                Spacer(Modifier.width(8.dp))
+-                Column(Modifier.weight(1f)) {
+-                    Row(verticalAlignment = Alignment.CenterVertically) {
+-                        Text(
+-                            text = "PASSAPORTE ATIVO",
+-                            fontSize = 11.sp,
+-                            fontWeight = FontWeight.SemiBold,
+-                            letterSpacing = 0.55.sp,
+-                            color = CompassBrown
+-                        )
+-                        Spacer(Modifier.width(6.dp))
+-                        Box(
+-                            Modifier
+-                                .size(6.dp)
+-                                .clip(CircleShape)
+-                                .background(GreenPrimary)
+-                        )
+-                    }
+-                    Text(
+-                        text = "Explorador Ribeirinho",
+-                        fontSize = 16.sp,
+-                        fontWeight = FontWeight.Bold,
+-                        lineHeight = 24.sp,
+-                        letterSpacing = 0.15.sp,
+-                        color = NavyText
+-                    )
+-                }
+-                Column(horizontalAlignment = Alignment.End) {
+-                    Row(verticalAlignment = Alignment.CenterVertically) {
+-                        Text(
+-                            text = carimbos.toString(),
+-                            fontSize = 14.sp,
+-                            fontWeight = FontWeight.Bold,
+-                            lineHeight = 20.sp,
+-                            letterSpacing = 0.1.sp,
+-                            color = GreenPrimary
+-                        )
+-                        Text(
+-                            text = "/$total",
+-                            fontSize = 12.sp,
+-                            lineHeight = 16.sp,
+-                            letterSpacing = 0.5.sp,
+-                            color = BodyText
+-                        )
+-                    }
+-                    Text(
+-                        text = "Carimbos",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        letterSpacing = 0.5.sp,
+-                        color = BodyText
+-                    )
+-                }
+-            }
+-            Spacer(Modifier.height(12.dp))
+-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+-                Box(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .height(10.dp)
+-                        .clip(RoundedCornerShape(50))
+-                        .background(DividerBlue)
+-                ) {
+-                    Box(
+-                        modifier = Modifier
+-                            .fillMaxWidth(progresso)
+-                            .height(10.dp)
+-                            .clip(RoundedCornerShape(50))
+-                            .background(
+-                                Brush.horizontalGradient(
+-                                    listOf(GreenPrimary, Orange)
+-                                )
+-                            )
+-                    )
+-                }
+-                Row(
+-                    modifier = Modifier.fillMaxWidth(),
+-                    horizontalArrangement = Arrangement.SpaceBetween
+-                ) {
+-                    Text(
+-                        text = "Saldo: $saldo guaranás",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        letterSpacing = 0.5.sp,
+-                        color = BodyText
+-                    )
+-                    Text(
+-                        text = "Faltam ${(total - carimbos).coerceAtLeast(0)} selos",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        letterSpacing = 0.5.sp,
+-                        color = CompassBrown
+-                    )
+-                }
+-            }
++        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++            Text(
++                text = "Saldo de guaranás",
++                fontSize = 14.sp,
++                color = NavyText,
++            )
++            Text(
++                text = when (saldo) {
++                    null -> "Saldo indisponível"
++                    1L -> "1 guaraná"
++                    else -> "$saldo guaranás"
++                },
++                fontSize = 24.sp,
++                fontWeight = FontWeight.SemiBold,
++                color = GreenPrimary,
++            )
+         }
+     }
+ }
+@@ -724,7 +518,7 @@ private fun SectionHeader() {
+                 color = NavyText
+             )
+             Text(
+-                text = "Ordenados por proximidade e carimbos disponíveis",
++                text = "Confira os pontos disponíveis para visita",
+                 fontSize = 12.sp,
+                 lineHeight = 16.sp,
+                 fontWeight = FontWeight.Medium,
+@@ -814,32 +608,6 @@ private fun PontoCard(ponto: Ponto, onExplorar: () -> Unit) {
+                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                         )
+                     }
+-                    Surface(
+-                        shape = RoundedCornerShape(50),
+-                        color = ponto.carimboBg,
+-                        shadowElevation = 1.dp
+-                    ) {
+-                        Row(
+-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
+-                            verticalAlignment = Alignment.CenterVertically
+-                        ) {
+-                            Icon(
+-                                Icons.Rounded.Approval,
+-                                contentDescription = null,
+-                                tint = ponto.carimboText,
+-                                modifier = Modifier.size(11.dp)
+-                            )
+-                            Spacer(Modifier.width(4.dp))
+-                            Text(
+-                                text = ponto.carimbo,
+-                                fontSize = 11.sp,
+-                                fontWeight = FontWeight.Bold,
+-                                lineHeight = 16.sp,
+-                                letterSpacing = 0.5.sp,
+-                                color = ponto.carimboText
+-                            )
+-                        }
+-                    }
+                 }
+                 Surface(
+                     shape = CircleShape,
+@@ -1025,64 +793,6 @@ private fun PontoCard(ponto: Ponto, onExplorar: () -> Unit) {
+     }
+ }
+ 
+-@Composable
+-private fun TipCard() {
+-    Surface(
+-        shape = RoundedCornerShape(32.dp),
+-        color = LogoRing,
+-        shadowElevation = 1.dp,
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(start = 16.dp, end = 16.dp, top = 24.dp)
+-    ) {
+-        Row(
+-            modifier = Modifier.padding(16.dp),
+-            verticalAlignment = Alignment.CenterVertically,
+-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+-        ) {
+-            Surface(
+-                shape = CircleShape,
+-                color = Color.White,
+-                shadowElevation = 1.dp,
+-                modifier = Modifier.size(56.dp),
+-            ) {
+-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+-                    Icon(
+-                        Icons.Rounded.Lightbulb,
+-                        contentDescription = null,
+-                        tint = GreenPrimary,
+-                        modifier = Modifier.size(25.dp)
+-                    )
+-                }
+-            }
+-            Column {
+-                Text(
+-                    text = "DICA DE ROTA",
+-                    fontSize = 11.sp,
+-                    fontWeight = FontWeight.Bold,
+-                    letterSpacing = 0.275.sp,
+-                    color = GreenPrimary
+-                )
+-                Text(
+-                    text = "Visite 2 pontos hoje e ganhe\nbônus!",
+-                    fontSize = 16.sp,
+-                    lineHeight = 22.sp,
+-                    fontWeight = FontWeight.Bold,
+-                    letterSpacing = 0.15.sp,
+-                    color = NavyText
+-                )
+-                Spacer(Modifier.height(2.dp))
+-                Text(
+-                    text = "Desbloqueie o badge \"Explorador da Capital\" e ganhe descontos em passeios fluviais.",
+-                    fontSize = 14.sp,
+-                    lineHeight = 20.sp,
+-                    letterSpacing = 0.25.sp,
+-                    color = BodyText
+-                )
+-            }
+-        }
+-    }
+-}
+ private fun formatEventDay(evento: EventOut): String = try {
+     val startsAt = evento.startsAt ?: evento.occursAt ?: return "AGENDADO"
+     val zone = java.time.ZoneId.of("America/Manaus")
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt
+index 0d3553e..9eb372e 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt
+@@ -1,6 +1,5 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
+-import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+@@ -26,7 +24,6 @@ import androidx.compose.material.icons.rounded.Approval
+ import androidx.compose.material.icons.rounded.Badge
+ import androidx.compose.material.icons.rounded.Check
+ import androidx.compose.material.icons.rounded.Eco
+-import androidx.compose.material.icons.rounded.Explore
+ import androidx.compose.material.icons.rounded.Lock
+ import androidx.compose.material.icons.rounded.Shield
+ import androidx.compose.material.icons.rounded.Visibility
+@@ -50,13 +47,7 @@ import br.edu.uea.passanorte.ui.viewmodels.AuthViewModel
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+-import androidx.compose.ui.draw.drawBehind
+-import androidx.compose.ui.draw.shadow
+-import androidx.compose.ui.geometry.Offset
+-import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.layout.ContentScale
+-import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.input.KeyboardType
+ import androidx.compose.ui.text.input.PasswordVisualTransformation
+@@ -65,16 +56,13 @@ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import androidx.navigation.NavHostController
+-import br.edu.uea.passanorte.R
+ import br.edu.uea.passanorte.Routes
+ import br.edu.uea.passanorte.ui.components.PillTextField
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+-import br.edu.uea.passanorte.ui.theme.CompassBrown
+ import br.edu.uea.passanorte.ui.theme.DividerBlue
+ import br.edu.uea.passanorte.ui.theme.GreenDeep
+ import br.edu.uea.passanorte.ui.theme.GreenPrimary
+-import br.edu.uea.passanorte.ui.theme.LogoRing
+ import br.edu.uea.passanorte.ui.theme.Mint
+ import br.edu.uea.passanorte.ui.theme.MutedText
+ import br.edu.uea.passanorte.ui.theme.NavyText
+@@ -105,8 +93,6 @@ fun LoginScreen(navController: NavHostController) {
+                 .padding(top = 16.dp, bottom = 24.dp),
+             horizontalAlignment = Alignment.CenterHorizontally
+         ) {
+-            OfficialStampBadge()
+-            Spacer(Modifier.height(16.dp))
+             BadgePill()
+             Spacer(Modifier.height(8.dp))
+             Text(
+@@ -120,7 +106,7 @@ fun LoginScreen(navController: NavHostController) {
+             )
+             Spacer(Modifier.height(4.dp))
+             Text(
+-                text = "Bem-vindo de volta, explorador! Acesse seus selos e rotas amazônicas.",
++                text = "Bem-vindo de volta! Descubra pontos turísticos e acompanhe suas rotas.",
+                 fontSize = 14.sp,
+                 lineHeight = 20.sp,
+                 color = BodyText,
+@@ -233,59 +219,6 @@ fun LoginScreen(navController: NavHostController) {
+     }
+ }
+ 
+-@Composable
+-private fun OfficialStampBadge() {
+-    Box {
+-        Box(
+-            modifier = Modifier
+-                .size(128.dp)
+-                // Ambient organic glow aura (Figma 1:1186): círculo mint esfumado
+-                // atrás do carimbo, desenhado sem afetar o layout.
+-                .drawBehind {
+-                    drawCircle(
+-                        brush = Brush.radialGradient(
+-                            colors = listOf(Mint.copy(alpha = 0.35f), Mint.copy(alpha = 0f)),
+-                            center = Offset(
+-                                x = size.width / 2f - 12.dp.toPx(),
+-                                y = size.height / 2f - 8.dp.toPx()
+-                            ),
+-                            radius = 96.dp.toPx()
+-                        )
+-                    )
+-                }
+-                .clip(CircleShape)
+-                .background(LogoRing)
+-                .shadow(4.dp, CircleShape),
+-            contentAlignment = Alignment.Center
+-        ) {
+-            Image(
+-                painter = painterResource(R.drawable.login_stamp),
+-                contentDescription = "PassaNorte",
+-                contentScale = ContentScale.Crop,
+-                modifier = Modifier
+-                    .fillMaxSize()
+-                    .clip(CircleShape)
+-            )
+-        }
+-        Box(
+-            modifier = Modifier
+-                .align(Alignment.BottomEnd)
+-                .offset(x = 4.dp, y = 4.dp)
+-                .size(32.dp)
+-                .clip(CircleShape)
+-                .background(CompassBrown),
+-            contentAlignment = Alignment.Center
+-        ) {
+-            Icon(
+-                Icons.Rounded.Explore,
+-                contentDescription = null,
+-                tint = Color.White,
+-                modifier = Modifier.size(16.dp)
+-            )
+-        }
+-    }
+-}
+-
+ @Composable
+ private fun BadgePill() {
+     Surface(
+@@ -467,7 +400,7 @@ private fun AuthenticationCard(
+                     )
+                     Spacer(Modifier.width(8.dp))
+                     Text(
+-                        text = "Abrindo passaporte…",
++                        text = "Entrando…",
+                         fontSize = 14.sp,
+                         fontWeight = FontWeight.Medium
+                     )
+@@ -479,7 +412,7 @@ private fun AuthenticationCard(
+                     )
+                     Spacer(Modifier.width(8.dp))
+                     Text(
+-                        text = "Acessar meu Passaporte",
++                        text = "Entrar",
+                         fontSize = 14.sp,
+                         fontWeight = FontWeight.Medium
+                     )
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+index c2f328f..aa8e833 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.BasicTextField
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.rounded.Add
+-import androidx.compose.material.icons.rounded.Approval
+ import androidx.compose.material.icons.rounded.Badge
+ import androidx.compose.material.icons.rounded.Check
+ import androidx.compose.material.icons.rounded.Edit
+@@ -41,7 +40,6 @@ import androidx.compose.material.icons.rounded.Route
+ import androidx.compose.material.icons.rounded.Save
+ import androidx.compose.material.icons.rounded.Shield
+ import androidx.compose.material.icons.rounded.Tune
+-import androidx.compose.material.icons.rounded.Visibility
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.LocalTextStyle
+@@ -125,7 +123,6 @@ fun PerfilScreen(navController: NavHostController) {
+                 Header()
+                 ProfileCard(user = state.user, saldo = state.balance)
+                 ConquistasSection(
+-                    stamps = state.stamps,
+                     routesCompleted = state.routesCompleted,
+                     balance = state.balance
+                 )
+@@ -146,8 +143,6 @@ fun PerfilScreen(navController: NavHostController) {
+                     onNotificacoesChange = { value -> viewModel.updatePreferences { it.copy(notificacoes = value) } },
+                     modoOffline = state.preferencias.modoOffline,
+                     onModoOfflineChange = { value -> viewModel.updatePreferences { it.copy(modoOffline = value) } },
+-                    exibirSelos = state.preferencias.exibirSelos,
+-                    onExibirSelosChange = { value -> viewModel.updatePreferences { it.copy(exibirSelos = value) } }
+                 )
+             }
+             Spacer(Modifier.height(32.dp))
+@@ -215,7 +210,7 @@ fun PerfilScreen(navController: NavHostController) {
+                     }
+                 }) {
+                     Text(
+-                        text = "Sair do passaporte",
++                        text = "Sair da conta",
+                         fontSize = 13.sp,
+                         fontWeight = FontWeight.Medium,
+                         letterSpacing = 0.25.sp,
+@@ -496,7 +491,7 @@ private fun ProfileCard(user: MeResponse?, saldo: Long) {
+ }
+ 
+ @Composable
+-private fun ConquistasSection(stamps: Int, routesCompleted: Int, balance: Long) {
++private fun ConquistasSection(routesCompleted: Int, balance: Long) {
+     Column(
+         modifier = Modifier
+             .fillMaxWidth()
+@@ -531,13 +526,6 @@ private fun ConquistasSection(stamps: Int, routesCompleted: Int, balance: Long)
+             modifier = Modifier.fillMaxWidth(),
+             horizontalArrangement = Arrangement.spacedBy(12.dp)
+         ) {
+-            ConquistaCard(
+-                icone = { Icon(Icons.Rounded.Approval, contentDescription = null, tint = CompassBrown, modifier = Modifier.size(19.dp)) },
+-                iconeBg = CompassBrown.copy(alpha = 0.1f),
+-                valor = stamps.toString(),
+-                label = "Carimbos\nColetados",
+-                modifier = Modifier.weight(1f)
+-            )
+             ConquistaCard(
+                 icone = { Icon(Icons.Rounded.Route, contentDescription = null, tint = GreenPrimary, modifier = Modifier.size(20.dp)) },
+                 iconeBg = GreenPrimary.copy(alpha = 0.1f),
+@@ -833,7 +821,7 @@ private fun InteressesCard(
+             }
+             Spacer(Modifier.height(4.dp))
+             Text(
+-                text = "Personalize sugestões da Guia IA e notificações de carimbos próximos.",
++                text = "Personalize sugestões da Guia IA e notificações de eventos próximos.",
+                 fontSize = 14.sp,
+                 lineHeight = 20.sp,
+                 letterSpacing = 0.25.sp,
+@@ -911,8 +899,6 @@ private fun PreferenciasCard(
+     onNotificacoesChange: (Boolean) -> Unit,
+     modoOffline: Boolean,
+     onModoOfflineChange: (Boolean) -> Unit,
+-    exibirSelos: Boolean,
+-    onExibirSelosChange: (Boolean) -> Unit
+ ) {
+     Surface(
+         shape = RoundedCornerShape(32.dp),
+@@ -945,7 +931,7 @@ private fun PreferenciasCard(
+                     icone = { Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = GreenPrimary, modifier = Modifier.size(17.dp)) },
+                     iconeBg = GreenPrimary.copy(alpha = 0.1f),
+                     titulo = "Notificações em Tempo Real",
+-                    descricao = "Avisar sobre selos e eventos próximos",
++                    descricao = "Avisar sobre eventos próximos",
+                     checked = notificacoes,
+                     onChange = onNotificacoesChange
+                 )
+@@ -957,14 +943,7 @@ private fun PreferenciasCard(
+                     checked = modoOffline,
+                     onChange = onModoOfflineChange
+                 )
+-                PreferenciaRow(
+-                    icone = { Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color(0xFFB36A0D), modifier = Modifier.size(17.dp)) },
+-                    iconeBg = Color(0x33FE932C),
+-                    titulo = "Exibir Selos no Perfil Público",
+-                    descricao = "Compartilhar progresso com outros exploradores",
+-                    checked = exibirSelos,
+-                    onChange = onExibirSelosChange
+-                )
++
+             }
+         }
+     }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ConclusaoViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ConclusaoViewModel.kt
+index b3d360c..bfdca0c 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ConclusaoViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ConclusaoViewModel.kt
+@@ -6,14 +6,13 @@ import androidx.lifecycle.viewModelScope
+ import br.edu.uea.passanorte.PassaNorteApplication
+ import br.edu.uea.passanorte.data.Enrollment
+ import br.edu.uea.passanorte.data.RouteOut
+-import br.edu.uea.passanorte.data.TouristSpot
+ import br.edu.uea.passanorte.ui.ApiError
+ import br.edu.uea.passanorte.ui.apiCall
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.launch
+ 
+-data class RouteStage(val spotId: String, val name: String, val stamped: Boolean)
++data class RouteStage(val spotId: String, val name: String, val visited: Boolean)
+ 
+ data class ConclusaoUiState(
+     val loading: Boolean = false,
+@@ -55,7 +54,7 @@ class ConclusaoViewModel(app: Application) : AndroidViewModel(app) {
+                     RouteStage(
+                         spotId = spotId,
+                         name = spot?.name ?: "Ponto ${spotId.take(6)}",
+-                        stamped = enrollment?.visited?.contains(spotId) == true,
++                        visited = enrollment?.visited?.contains(spotId) == true,
+                     )
+                 }
+             }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+index f0592d0..180c838 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+@@ -30,7 +30,6 @@ data class HomeUiState(
+     val categories: List<CategoryOut> = emptyList(),
+     val events: List<EventOut> = emptyList(),
+     val balance: BalanceResponse? = null,
+-    val stampCount: Int = 0,
+     val routesCompleted: Int = 0,
+     val query: String = "",
+     val selectedCategoryId: String? = null,
+@@ -54,14 +53,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
+             val categories = apiCall { container.catalogApi.categories() }
+             val events = apiCall { container.catalogApi.events() }
+             val balance = apiCall { container.benefitsApi.balance() }
+-            val visits = apiCall { container.gamificationApi.visits() }
+             val enrollments = apiCall { container.gamificationApi.enrollments() }
+             _state.value = _state.value.copy(
+                 loading = false,
+                 categories = categories.getOrNull()?.items ?: _state.value.categories,
+                 events = events.getOrNull()?.items ?: _state.value.events,
+                 balance = balance.getOrNull() ?: _state.value.balance,
+-                stampCount = visits.getOrNull()?.items?.size ?: _state.value.stampCount,
+                 routesCompleted = enrollments.getOrNull()?.items?.count { it.status == "completed" }
+                     ?: _state.value.routesCompleted,
+             )
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+index 49ceb56..4dbd90d 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
+ data class PerfilPreferencias(
+     val notificacoes: Boolean = true,
+     val modoOffline: Boolean = true,
+-    val exibirSelos: Boolean = false,
+ )
+ 
+ data class PerfilUiState(
+@@ -30,7 +29,6 @@ data class PerfilUiState(
+     val user: MeResponse? = null,
+     val nomeCompleto: String = "",
+     val balance: Long = 0,
+-    val stamps: Int = 0,
+     val routesCompleted: Int = 0,
+     val availableCategories: List<CategoryOut> = emptyList(),
+     val interests: Set<String> = emptySet(),
+@@ -57,7 +55,6 @@ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+             val meR = apiCall { container.authApi.me() }
+             val interestsR = apiCall { container.authApi.interests() }
+             val categoriesR = apiCall { container.catalogApi.categories() }
+-            val visitsR = apiCall { container.gamificationApi.visits() }
+             val enrollmentsR = apiCall { container.gamificationApi.enrollments() }
+             val balanceR = apiCall { container.benefitsApi.balance() }
+             val restored = meR.getOrNull()?.let { user ->
+@@ -66,7 +63,6 @@ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+                     PerfilPreferencias(
+                         notificacoes = prefs.getBoolean("notifications", true),
+                         modoOffline = prefs.getBoolean("offline", true),
+-                        exibirSelos = prefs.getBoolean("show_stamps", false),
+                     )
+                 }
+             }
+@@ -78,7 +74,6 @@ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+                 interests = interestsR.getOrNull()?.categoryIds?.toSet() ?: _state.value.interests,
+                 interestsLoaded = interestsR.isSuccess,
+                 availableCategories = categoriesR.getOrNull()?.items ?: _state.value.availableCategories,
+-                stamps = visitsR.getOrNull()?.items?.size ?: _state.value.stamps,
+                 routesCompleted = enrollmentsR.getOrNull()?.items?.count { it.status == "completed" }
+                     ?: _state.value.routesCompleted,
+                 balance = balanceR.getOrNull()?.balance ?: _state.value.balance,
+@@ -142,7 +137,6 @@ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+                 preferences(user.id).edit()
+                     .putBoolean("notifications", draft.preferencias.notificacoes)
+                     .putBoolean("offline", draft.preferencias.modoOffline)
+-                    .putBoolean("show_stamps", draft.preferencias.exibirSelos)
+                     .commit()
+             }
+             _state.value = _state.value.copy(
+diff --git a/app/src/main/res/drawable-nodpi/cadastro_selo.jpg b/app/src/main/res/drawable-nodpi/cadastro_selo.jpg
+deleted file mode 100644
+index 34452e3d3e0d28143612e9dd5aa28998406ef8f0..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 14813
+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
+
+diff --git a/app/src/main/res/drawable-nodpi/login_stamp.jpg b/app/src/main/res/drawable-nodpi/login_stamp.jpg
+deleted file mode 100644
+index 34452e3d3e0d28143612e9dd5aa28998406ef8f0..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 14813
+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
+
+diff --git a/app/src/main/res/drawable-nodpi/medal_logo.png b/app/src/main/res/drawable-nodpi/medal_logo.png
+deleted file mode 100644
+index 5145b590f85d3d34f9f84e3cadbf20af8b2591e2..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 2929
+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
+b1V8=<exoa5SOFj;00000NkvXXu0mjf6B=I%
+
