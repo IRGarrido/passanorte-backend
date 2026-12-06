@@ -101,6 +101,24 @@ def test_login_with_valid_email_and_password(client: TestClient):
     assert "access_token" in body and "refresh_token" in body and "expires_in" in body
 
 
+@pytest.mark.parametrize(("field", "document"), [("cpf", "529.982.247-25"), ("passport", "BR123456")])
+def test_tourist_document_is_only_accepted_for_registration(client: TestClient, field: str, document: str):
+    sign_up = tourist_payload(**{field: document})
+    created = client.post("/api/v1/tourists", json=sign_up)
+    assert created.status_code == 201
+    assert document not in created.text and sign_up["password"] not in created.text
+
+    for identifier in ({"email": document}, {field: document}):
+        rejected = client.post("/api/v1/session", json={**identifier, "password": sign_up["password"]})
+        assert rejected.status_code == 422
+        assert document not in rejected.text and sign_up["password"] not in rejected.text
+
+    login = client.post("/api/v1/session", json={"email": sign_up["email"], "password": sign_up["password"]})
+    assert login.status_code == 200
+    me = client.get("/api/v1/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"})
+    assert me.status_code == 200 and me.json()["id"] == created.json()["id"]
+
+
 def test_login_with_invalid_credentials_is_generic(client: TestClient):
     client.post("/api/v1/tourists", json=tourist_payload(cpf="529.982.247-25"))
     resp = client.post("/api/v1/session", json={"email": "ana@example.com", "password": "wrong"})
@@ -143,11 +161,16 @@ def test_me_requires_token(client: TestClient):
 
 
 def test_patch_me_updates_profile(client: TestClient):
-    client.post("/api/v1/tourists", json=tourist_payload(cpf="529.982.247-25"))
+    registration = client.post("/api/v1/tourists", json=tourist_payload(cpf="529.982.247-25"))
+    assert registration.status_code == 201 and "phone" not in registration.json()
     headers = auth_headers(client)
-    resp = client.patch("/api/v1/me", json={"name": "Ana Maria"}, headers=headers)
+    changes = {"name": "Ana Maria", "surname": "Costa", "phone": "+55 92 98888-0000"}
+    resp = client.patch("/api/v1/me", json=changes, headers=headers)
     assert resp.status_code == 200
-    assert resp.json()["name"] == "Ana Maria"
+    reopened = client.get("/api/v1/me", headers=auth_headers(client))
+    assert reopened.status_code == 200
+    for response in (resp, reopened):
+        assert {field: response.json()[field] for field in changes} == changes
 
 
 def test_put_interests_persists_selection(client: TestClient):
