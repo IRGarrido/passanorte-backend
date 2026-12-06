@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine
@@ -19,7 +20,8 @@ def create_service_engine(echo: bool = False) -> Engine:
     url = database_url()
     engine = create_engine(
         url, echo=echo, pool_pre_ping=True, hide_parameters=True,
-        **({"pool_size": 5, "max_overflow": 2, "pool_timeout": 5, "connect_args": {"connect_timeout": 3}}
+        **({"pool_size": int(os.environ.get("DB_POOL_SIZE", "5")), "max_overflow": 2,
+            "pool_timeout": 5, "connect_args": {"connect_timeout": 3}}
            if url.startswith("postgresql") else {}),
     )
     if engine.dialect.name == "sqlite":
