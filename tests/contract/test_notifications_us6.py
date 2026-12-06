@@ -31,11 +31,11 @@ def client(db_session):
     return TestClient(app)
 
 
-def test_subscription_replaces_and_lists(client, db_session):
+def test_subscription_lists_synced_interests(client, db_session):
     headers = headers_for("user-1")
 
     resp = client.put("/api/v1/subscriptions", json={"category_ids": ["cat-cultura", "cat-natureza"]}, headers=headers)
-    assert resp.status_code == 410, resp.text
+    assert resp.status_code == 405, resp.text
     sync_profile(db_session, {"user_id": "user-1", "version": 0, "category_ids": ["cat-cultura", "cat-natureza"]})
     assert client.get("/api/v1/subscriptions", headers=headers).json()["category_ids"] == [
         "cat-cultura",

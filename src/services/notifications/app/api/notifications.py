@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from services.notifications.app.core.deps import get_db, require_role
@@ -15,20 +14,6 @@ from shared.errors import ApiError
 router = APIRouter(tags=["subscriptions"])
 
 require_tourist = require_role("tourist")
-
-
-class SubscriptionsUpdate(BaseModel):
-    category_ids: list[str]
-
-
-@router.put("/subscriptions", deprecated=True)
-def replace_subscriptions(
-    payload: SubscriptionsUpdate,
-    claims: dict = Depends(require_tourist),
-    db: Session = Depends(get_db),
-) -> dict:
-    """Substitui inscrições por interesse (RF37)."""
-    raise ApiError("interests_owned_by_auth", "Atualize interesses em PUT /api/v1/me/interests.", 410)
 
 
 @router.get("/subscriptions")

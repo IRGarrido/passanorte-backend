@@ -101,7 +101,7 @@ Base local: `https://localhost:8443/api/v1`. Rotas protegidas usam `Authorizatio
 | Notifications | `GET /notifications`; `PATCH /notifications/{id}/read`; `GET /subscriptions`; `GET/PUT /notification-preferences`; `GET/POST /devices`; `DELETE /devices/{id}` |
 | Notifications | `GET /admin/push/status`; `GET /admin/push/dead-letters`; `POST /admin/push/dead-letters/{id}/retry` |
 
-As consultas administrativas de Insights aceitam `period=day|week|month|year|custom|all`; `custom` exige `from` e `to`. Resgates exigem `Idempotency-Key`. `PUT /subscriptions` foi descontinuado (410): interesses são alterados em `/me/interests`. Rotas `/internal/*` não são expostas pelo gateway.
+As consultas administrativas de Insights aceitam `period=day|week|month|year|custom|all`; `custom` exige `from` e `to`. Resgates exigem `Idempotency-Key`. Interesses são alterados em `PUT /me/interests`; o serviço de notificações oferece apenas `GET /subscriptions`. Rotas `/internal/*` não são expostas pelo gateway.
 
 ## Qualidade e testes
 
