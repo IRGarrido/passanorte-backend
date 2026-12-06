@@ -41,7 +41,7 @@ O `.env` controla a interpolação do Compose; as variáveis repassadas aos cont
 | `APP_ENV` | `development` no ambiente local |
 | `ADMIN_EMAIL` | `admin@example.com`; definir antes da primeira inicialização |
 | `SECRETS_DIR` | `./secrets`; credenciais, certificados e chaves |
-| `EDGE_PUBLIC_URL`, `EDGE_CORS_ORIGIN` | `https://localhost:8443`; URL da API e origem permitida |
+| `EDGE_PUBLIC_URL`, `EDGE_CORS_ORIGIN` | `https://localhost:8443` e `http://localhost:3000`, respectivamente; URL da API e origem permitida |
 | `DEPLOYMENT_CITY`, `DEPLOYMENT_TIMEZONE` | `Manaus`, `America/Manaus` |
 | `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | Sessões de 15 minutos / 7 dias |
 | `PUSH_PROVIDER` | `disabled`; ativação FCM descrita abaixo |

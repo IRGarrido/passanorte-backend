@@ -59,7 +59,7 @@ O navegador não acessa bancos, RabbitMQ, portas dos serviços ou `/internal/*`.
 | Base local | `https://localhost:8443/api/v1` |
 | Produção/homologação | URL pública configurada por ambiente; hospedagem ainda não entregue neste repositório |
 | Serviços internos | Não usar `8001`, `8002`, `8004`, `8005`, `8006` ou `8008` no cliente |
-| CORS | `EDGE_CORS_ORIGIN` deve corresponder à origem exata do frontend; padrão local é `https://localhost:8443` |
+| CORS | `EDGE_CORS_ORIGIN` deve corresponder à origem exata do frontend; padrão local é `http://localhost:3000` |
 | Exemplo de desenvolvimento | Se a Web estiver em `http://localhost:5173`, configurar essa origem no Kong e reaplicar sua configuração |
 | Credenciais cross-origin | Kong usa `credentials: false`; a API autentica por Bearer, não por cookies |
 | Cabeçalhos aceitos por CORS | `Authorization`, `Content-Type`, `X-Request-Id`, `Idempotency-Key` |
