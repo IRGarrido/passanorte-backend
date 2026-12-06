@@ -1,0 +1,40 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/NotificationsViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/NotificationsViewModel.kt
+index 7097792..ddd24e1 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/NotificationsViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/NotificationsViewModel.kt
+@@ -28,6 +28,7 @@ class NotificationsViewModel(app: Application) : AndroidViewModel(app) {
+     private val api = container.notificationsApi
+     private val mutable = MutableStateFlow(NotificationsState())
+     val state = mutable.asStateFlow()
++    private var openedPushId: String? = null
+ 
+     fun refresh(openId: String? = null, navigate: (Notification) -> Unit = {}) {
+         if (state.value.busy) return
+@@ -45,7 +46,9 @@ class NotificationsViewModel(app: Application) : AndroidViewModel(app) {
+                     error = (list.exceptionOrNull() ?: enabled.exceptionOrNull())?.message,
+                 )
+             }
+-            if (openId != null && list.isSuccess) open(openId, navigate)
++            if (openId != null && openId != openedPushId && list.isSuccess) {
++                open(openId, navigate, fromPush = true)
++            }
+         }
+     }
+ 
+@@ -61,7 +64,7 @@ class NotificationsViewModel(app: Application) : AndroidViewModel(app) {
+         }
+     }
+ 
+-    fun open(id: String, navigate: (Notification) -> Unit) {
++    fun open(id: String, navigate: (Notification) -> Unit, fromPush: Boolean = false) {
+         if (state.value.busy) return
+         mutable.update { it.copy(busy = true, error = null) }
+         viewModelScope.launch {
+@@ -71,6 +74,7 @@ class NotificationsViewModel(app: Application) : AndroidViewModel(app) {
+                 mutable.update { it.copy(busy = false, error = result.exceptionOrNull()?.message) }
+                 return@launch
+             }
++            if (fromPush) openedPushId = id
+             mutable.update { it.copy(items = it.items.map { old -> if (old.id == id) item else old }) }
+             val source = item.sourceId
+             when {

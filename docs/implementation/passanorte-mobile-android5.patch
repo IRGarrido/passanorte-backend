@@ -1,0 +1,907 @@
+diff --git a/.gitignore b/.gitignore
+index d31d00a..cb82704 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -54,7 +54,7 @@ captures/
+ *.keystore
+ 
+ # Google Services (e.g. APIs or Firebase)
+-# google-services.json
++google-services.json
+ 
+ # Android Patch
+ gen-external-apklibs
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 66cee1f..0edb23d 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -1,4 +1,5 @@
+ import java.net.URI
++import groovy.json.JsonSlurper
+ 
+ plugins {
+     alias(libs.plugins.android.application)
+@@ -14,13 +15,39 @@ fun httpsEndpoint(value: String): String {
+     return "\"$value\""
+ }
+ 
++val firebasePush = providers.gradleProperty("firebasePush").map(String::toBoolean).orElse(false).get()
++val firebaseResources = if (firebasePush) {
++    val config = file("google-services.json")
++    require(config.isFile) { "Coloque o google-services.json de homologação em app/." }
++    val json = JsonSlurper().parse(config) as Map<*, *>
++    val projectInfo = json["project_info"] as Map<*, *>
++    val client = (json["client"] as List<*>).map { it as Map<*, *> }.single {
++        val info = it["client_info"] as Map<*, *>
++        (info["android_client_info"] as Map<*, *>)["package_name"] == "br.edu.uea.passanorte"
++    }
++    val clientInfo = client["client_info"] as Map<*, *>
++    val key = (client["api_key"] as List<*>).first() as Map<*, *>
++    mapOf(
++        "google_app_id" to checkNotNull(clientInfo["mobilesdk_app_id"]).toString(),
++        "gcm_defaultSenderId" to checkNotNull(projectInfo["project_number"]).toString(),
++        "project_id" to checkNotNull(projectInfo["project_id"]).toString(),
++        "google_api_key" to checkNotNull(key["current_key"]).toString(),
++    )
++} else emptyMap()
++
+ android {
+     namespace = "br.edu.uea.passanorte"
+     compileSdk {
+         version = release(37)
+     }
+ 
++    sourceSets.named("main") {
++        kotlin.directories += if (firebasePush) "src/push/java" else "src/noPush/java"
++    }
++
+     defaultConfig {
++        manifestPlaceholders["firebasePushEnabled"] = firebasePush.toString()
++        firebaseResources.forEach { (name, value) -> resValue("string", name, value) }
+         applicationId = "br.edu.uea.passanorte"
+         minSdk = 24
+         targetSdk = 37
+@@ -51,6 +78,7 @@ android {
+     buildFeatures {
+         compose = true
+         buildConfig = true
++        resValues = firebasePush
+     }
+ }
+ 
+@@ -70,6 +98,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+ }
+ 
+ dependencies {
++    if (firebasePush) implementation("com.google.firebase:firebase-messaging:25.0.1")
+     implementation(platform(libs.androidx.compose.bom))
+     implementation(libs.retrofit)
+     implementation(libs.retrofit.kotlinx.serialization)
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index b00792d..86d4ad3 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -3,6 +3,7 @@
+     xmlns:tools="http://schemas.android.com/tools">
+ 
+     <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+ 
+@@ -17,6 +18,16 @@
+         android:roundIcon="@mipmap/ic_launcher_round"
+         android:supportsRtl="true"
+         android:theme="@style/Theme.PassaNorte">
++        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
++        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
++        <service
++            android:name=".data.PassaNorteMessagingService"
++            android:enabled="${firebasePushEnabled}"
++            android:exported="false">
++            <intent-filter>
++                <action android:name="com.google.firebase.MESSAGING_EVENT" />
++            </intent-filter>
++        </service>
+         <activity
+             android:name=".MainActivity"
+             android:exported="true"
+diff --git a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+index 1aeba33..df666ce 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+@@ -1,5 +1,7 @@
+ package br.edu.uea.passanorte
+ 
++import android.content.Intent
++import android.net.Uri
+ import android.os.Bundle
+ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
+@@ -8,12 +10,15 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.key
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.compose.LocalLifecycleOwner
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.lifecycle.repeatOnLifecycle
+ import br.edu.uea.passanorte.ui.apiCall
++import br.edu.uea.passanorte.data.PushCoordinator
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.isActive
+ import androidx.navigation.NavHostController
+@@ -32,6 +37,7 @@ import br.edu.uea.passanorte.ui.screens.HomeScreen
+ import br.edu.uea.passanorte.ui.screens.LoginScreen
+ import br.edu.uea.passanorte.ui.screens.MinhasRotasScreen
+ import br.edu.uea.passanorte.ui.screens.PerfilScreen
++import br.edu.uea.passanorte.ui.screens.NotificationsScreen
+ import br.edu.uea.passanorte.ui.theme.PassaNorteTheme
+ 
+ object Routes {
+@@ -43,6 +49,9 @@ object Routes {
+     const val GUIA_IA = "guia_ia"
+     const val PERFIL = "perfil"
+     const val CUPONS = "cupons"
++    const val NOTIFICATIONS = "notifications"
++    const val NOTIFICATION_OPEN = "notifications/open/{notificationId}"
++    fun notification(id: String) = "notifications/open/${Uri.encode(id)}"
+     const val CONCLUSAO_ROTA = "conclusao_rota/{routeId}"
+     const val CHECKIN = "checkin/{spotId}"
+ 
+@@ -55,19 +64,31 @@ object Routes {
+ }
+ 
+ class MainActivity : ComponentActivity() {
++    private var pushIntent by mutableStateOf<Intent?>(null)
++
++    override fun onNewIntent(intent: Intent) {
++        super.onNewIntent(intent)
++        setIntent(intent)
++        pushIntent = intent.takeIf { it.action == PushCoordinator.OPEN }
++    }
++
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        pushIntent = intent.takeIf { it.action == PushCoordinator.OPEN }
+         enableEdgeToEdge()
+         setContent {
+             PassaNorteTheme {
+-                PassaNorteApp()
++                PassaNorteApp(pushIntent) {
++                    pushIntent = null
++                    setIntent(Intent(this, MainActivity::class.java))
++                }
+             }
+         }
+     }
+ }
+ 
+ @Composable
+-fun PassaNorteApp() {
++fun PassaNorteApp(pushIntent: Intent? = null, onPushHandled: () -> Unit = {}) {
+     val container = (LocalContext.current.applicationContext as PassaNorteApplication).container
+     val sessionId by container.tokenStore.sessionIds.collectAsStateWithLifecycle(initialValue = "")
+     if (sessionId == "") return
+@@ -94,9 +115,28 @@ fun PassaNorteApp() {
+         }
+     }
+ 
++    LaunchedEffect(sessionId, lifecycle) {
++        if (sessionId != null && container.push.enabled) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
++            while (isActive) {
++                container.push.sync()
++                delay(30_000)
++            }
++        }
++    }
++
+     key(sessionId) {
++        val nav = rememberNavController()
++        LaunchedEffect(pushIntent) {
++            val intent = pushIntent ?: return@LaunchedEffect
++            val id = intent.data?.lastPathSegment
++            if (sessionId != null && sessionId == intent.getStringExtra(PushCoordinator.SESSION) &&
++                id != null && id.length in 1..64) {
++                nav.navigate(Routes.notification(id)) { launchSingleTop = true }
++            }
++            onPushHandled()
++        }
+         PassaNorteNavigation(
+-            navController = rememberNavController(),
++            navController = nav,
+             destination = if (sessionId == null) Routes.LOGIN else Routes.HOME,
+         )
+     }
+@@ -118,6 +158,11 @@ private fun PassaNorteNavigation(navController: NavHostController, destination:
+         composable(Routes.MINHAS_ROTAS) { MinhasRotasScreen(navController) }
+         composable(Routes.GUIA_IA) { GuiaIaScreen(navController) }
+         composable(Routes.CUPONS) { CouponsScreen(navController) }
++        composable(Routes.NOTIFICATIONS) { NotificationsScreen(navController, null) }
++        composable(
++            Routes.NOTIFICATION_OPEN,
++            arguments = listOf(navArgument("notificationId") { type = NavType.StringType }),
++        ) { entry -> NotificationsScreen(navController, entry.arguments?.getString("notificationId")) }
+         composable(Routes.PERFIL) { PerfilScreen(navController) }
+         composable(
+             Routes.CONCLUSAO_ROTA,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/PassaNorteApplication.kt b/app/src/main/java/br/edu/uea/passanorte/PassaNorteApplication.kt
+index 9fa16b5..29d617e 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/PassaNorteApplication.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/PassaNorteApplication.kt
+@@ -2,6 +2,12 @@ package br.edu.uea.passanorte
+ 
+ import android.app.Application
+ import br.edu.uea.passanorte.data.AppContainer
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.drop
++import kotlinx.coroutines.launch
+ 
+ class PassaNorteApplication : Application() {
+ 
+@@ -11,5 +17,10 @@ class PassaNorteApplication : Application() {
+     override fun onCreate() {
+         super.onCreate()
+         container = AppContainer(this)
++        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
++            container.tokenStore.sessionIds.distinctUntilChanged().drop(1).collect {
++                container.push.clearNotifications()
++            }
++        }
+     }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+index 2ea373d..0888c38 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+@@ -15,6 +15,8 @@ class AppContainer(context: Context) {
+ 
+     internal val pendingRewards = PendingRewards(context.applicationContext)
+ 
++    internal val push by lazy { PushCoordinator(context.applicationContext, this) }
++
+     val tokenStore: TokenStore = TokenStore(context.applicationContext)
+ 
+     internal val publicAuthApi: AuthApi by lazy {
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+index a317a9b..0d1119f 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+@@ -125,6 +125,18 @@ interface ChatApi {
+ }
+ 
+ interface NotificationsApi {
++    @GET("api/v1/notification-preferences")
++    suspend fun preferences(): NotificationPreferences
++
++    @PUT("api/v1/notification-preferences")
++    suspend fun updatePreferences(@Body preferences: NotificationPreferences): NotificationPreferences
++
++    @POST("api/v1/devices")
++    suspend fun register(@Body device: DeviceRegistration): RegisteredDevice
++
++    @DELETE("api/v1/devices/{id}")
++    suspend fun unregister(@Path("id") id: String)
++
+     @GET("api/v1/notifications")
+     suspend fun notifications(): ItemList<Notification>
+ 
+@@ -132,10 +144,20 @@ interface NotificationsApi {
+     suspend fun markRead(@Path("id") id: String): Notification
+ }
+ 
++@Serializable
++data class NotificationPreferences(val enabled: Boolean)
++
++@Serializable
++data class DeviceRegistration(val token: String)
++
++@Serializable
++data class RegisteredDevice(val id: String)
++
+ @Serializable
+ data class Notification(
+     val id: String,
+     val kind: String,
++    val sourceId: String? = null,
+     val title: String? = null,
+     val body: String? = null,
+     val createdAt: String? = null,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/PushCoordinator.kt b/app/src/main/java/br/edu/uea/passanorte/data/PushCoordinator.kt
+new file mode 100644
+index 0000000..153798e
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/data/PushCoordinator.kt
+@@ -0,0 +1,159 @@
++package br.edu.uea.passanorte.data
++
++import android.Manifest
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.net.Uri
++import android.os.Build
++import androidx.core.app.NotificationCompat
++import androidx.core.content.ContextCompat
++import br.edu.uea.passanorte.MainActivity
++import br.edu.uea.passanorte.R
++import br.edu.uea.passanorte.ui.apiCall
++import java.security.MessageDigest
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++
++internal class PushCoordinator(
++    private val context: Context,
++    private val container: AppContainer,
++) {
++    private val lock = Mutex()
++    private val prefs = context.getSharedPreferences("push_binding", Context.MODE_PRIVATE)
++    private val manager = context.getSystemService(NotificationManager::class.java)
++
++    val enabled: Boolean get() = PushTransport.enabled
++
++    fun hasSystemPermission(): Boolean =
++        (Build.VERSION.SDK_INT < 33 ||
++            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
++            PackageManager.PERMISSION_GRANTED) && manager.areNotificationsEnabled()
++
++    fun clearNotifications() = manager.cancelAll()
++
++    private suspend fun activeSession(): String? =
++        container.tokenStore.load().id?.takeUnless { it == prefs.getString("blocked_session", null) }
++
++    suspend fun sync() {
++        if (!enabled || !hasSystemPermission()) return
++        lock.withLock {
++            withTimeoutOrNull(12_000) {
++                apiCall {
++                    val session = activeSession() ?: return@apiCall
++                    val sessionBound = prefs.getString("session", null)
++                    if (sessionBound != null && sessionBound != session) {
++                        PushTransport.deleteToken()
++                        prefs.edit().remove("session").remove("device").remove("fingerprint").commit()
++                    }
++                    var token = PushTransport.token()
++                    var fingerprint = fingerprint(token)
++                    val device = prefs.getString("device", null)
++                    if (sessionBound == session && device != null &&
++                        fingerprint == prefs.getString("fingerprint", null)) return@apiCall
++
++                    var result = apiCall { container.notificationsApi.register(DeviceRegistration(token)) }
++                    if ((result.exceptionOrNull() as? ApiError)?.code == "device_in_use") {
++                        // Reissue the local token; never try to remove another account's binding.
++                        PushTransport.deleteToken()
++                        token = PushTransport.token()
++                        fingerprint = fingerprint(token)
++                        result = apiCall { container.notificationsApi.register(DeviceRegistration(token)) }
++                    }
++                    val registered = result.getOrThrow()
++                    check(prefs.edit().putString("session", session).putString("device", registered.id)
++                        .putString("fingerprint", fingerprint).commit())
++                    if (sessionBound == session && device != null && device != registered.id &&
++                        activeSession() == session) {
++                        apiCall { container.notificationsApi.unregister(device) }
++                    }
++                }
++            }
++        }
++    }
++
++    suspend fun beforeLogout() {
++        val session = container.tokenStore.load().id ?: return
++        withContext(Dispatchers.IO) {
++            prefs.edit().putString("blocked_session", session).remove("seen_$session").commit()
++            clearNotifications()
++        }
++        if (!enabled) return
++        withTimeoutOrNull(8_000) {
++            lock.withLock {
++                if (container.tokenStore.load().id != session) return@withLock
++                if (prefs.getString("session", null) == session) {
++                    prefs.getString("device", null)?.let { id ->
++                        apiCall { container.notificationsApi.unregister(id) }
++                    }
++                    // Keep the last account binding until the token is rotated successfully.
++                    apiCall {
++                        PushTransport.deleteToken()
++                        prefs.edit().remove("session").remove("device").remove("fingerprint").commit()
++                    }
++                }
++            }
++        }
++    }
++
++    suspend fun receive(id: String) {
++        if (!enabled || !hasSystemPermission() || id.isBlank() || id.length > 64) return
++        val session = activeSession() ?: return
++        if (prefs.getString("session", null) != session) return
++        val verified = withTimeoutOrNull(8_000) {
++            apiCall {
++                if (!container.notificationsApi.preferences().enabled) return@apiCall null
++                container.notificationsApi.notifications().items.firstOrNull { it.id == id && it.readAt == null }
++            }.getOrNull()
++        } ?: return
++        lock.withLock {
++            if (activeSession() != session || prefs.getString("seen_$session", null)
++                    .orEmpty().split(',').contains(id)) return
++            val pendingIntent = PendingIntent.getActivity(
++                context,
++                0,
++                Intent(context, MainActivity::class.java).apply {
++                    action = OPEN
++                    data = Uri.Builder().scheme("passanorte").authority("notification").appendPath(id).build()
++                    putExtra(SESSION, session)
++                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
++                },
++                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
++            )
++            if (Build.VERSION.SDK_INT >= 26) {
++                manager.createNotificationChannel(
++                    NotificationChannel(CHANNEL, "Notificações do PassaNorte", NotificationManager.IMPORTANCE_DEFAULT),
++                )
++            }
++            // Show no private content on a shared lock screen. Details are loaded after authentication.
++            val notification = NotificationCompat.Builder(context, CHANNEL)
++                .setSmallIcon(R.drawable.ic_push_notification)
++                .setContentTitle("PassaNorte")
++                .setContentText("Você recebeu uma nova notificação.")
++                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
++                .setContentIntent(pendingIntent)
++                .setOnlyAlertOnce(true)
++                .setAutoCancel(true)
++                .build()
++            manager.notify(verified.id, 1, notification)
++            val seen = prefs.getString("seen_$session", null).orEmpty().split(',').filter { it.isNotBlank() }
++            prefs.edit().putString("seen_$session", (seen + id).takeLast(256).joinToString(",")).commit()
++            if (activeSession() != session) manager.cancel(verified.id, 1)
++        }
++    }
++
++    private fun fingerprint(token: String): String =
++        MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
++
++    companion object {
++        const val OPEN = "br.edu.uea.passanorte.OPEN_NOTIFICATION"
++        const val SESSION = "push_session"
++        private const val CHANNEL = "passanorte_notifications"
++    }
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+index a888495..f563b9c 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+@@ -177,7 +177,7 @@ fun HomeScreen(navController: NavHostController) {
+                 }
+             }
+         }
+-        Header(modifier = Modifier.align(Alignment.TopCenter))
++        Header(Modifier.align(Alignment.TopCenter)) { navController.navigate(Routes.NOTIFICATIONS) }
+         Box(Modifier.align(Alignment.BottomCenter)) {
+             PassaNorteBottomBar(currentRoute = Routes.HOME) { route ->
+             navController.navigateFromBottomBar(route)
+@@ -187,7 +187,7 @@ fun HomeScreen(navController: NavHostController) {
+ }
+ 
+ @Composable
+-private fun Header(modifier: Modifier = Modifier) {
++private fun Header(modifier: Modifier = Modifier, onNotifications: () -> Unit) {
+     Surface(
+         color = AppBackground.copy(alpha = 0.9f),
+         modifier = modifier.fillMaxWidth()
+@@ -226,7 +226,7 @@ private fun Header(modifier: Modifier = Modifier) {
+             Box(
+                 modifier = Modifier
+                     .size(44.dp)
+-                    .clickable { },
++                    .clickable(onClick = onNotifications),
+                 contentAlignment = Alignment.Center
+             ) {
+                 Icon(
+@@ -235,14 +235,7 @@ private fun Header(modifier: Modifier = Modifier) {
+                     tint = NavyText,
+                     modifier = Modifier.size(20.dp)
+                 )
+-                Box(
+-                    modifier = Modifier
+-                        .align(Alignment.TopEnd)
+-                        .padding(end = 10.dp, top = 10.dp)
+-                        .size(8.dp)
+-                        .clip(CircleShape)
+-                        .background(CompassBrown)
+-                )
++
+             }
+             Spacer(Modifier.width(4.dp))
+             Box(
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/NotificationsScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/NotificationsScreen.kt
+new file mode 100644
+index 0000000..f92690c
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/NotificationsScreen.kt
+@@ -0,0 +1,122 @@
++package br.edu.uea.passanorte.ui.screens
++
++import android.Manifest
++import android.os.Build
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.statusBarsPadding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Card
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Switch
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.lifecycle.viewmodel.compose.viewModel
++import androidx.navigation.NavHostController
++import br.edu.uea.passanorte.PassaNorteApplication
++import br.edu.uea.passanorte.Routes
++import br.edu.uea.passanorte.data.Notification
++import br.edu.uea.passanorte.ui.theme.AppBackground
++import br.edu.uea.passanorte.ui.theme.NavyText
++import br.edu.uea.passanorte.ui.viewmodels.NotificationsViewModel
++import kotlinx.coroutines.launch
++
++@Composable
++fun NotificationsScreen(nav: NavHostController, openId: String?) {
++    val model: NotificationsViewModel = viewModel()
++    val state by model.state.collectAsStateWithLifecycle()
++    val push = (LocalContext.current.applicationContext as PassaNorteApplication).container.push
++    val scope = rememberCoroutineScope()
++    var permission by remember { mutableStateOf(push.hasSystemPermission()) }
++    val requestPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
++        permission = push.hasSystemPermission()
++        if (permission) scope.launch { push.sync() }
++    }
++    val navigate: (Notification) -> Unit = { item ->
++        item.sourceId?.let { source ->
++            val route = if (item.kind == "route_completed") Routes.conclusao(source) else Routes.detalhe(source)
++            nav.navigate(route)
++        }
++    }
++    LaunchedEffect(openId) { model.refresh(openId, navigate) }
++
++    Column(Modifier.fillMaxSize().background(AppBackground).statusBarsPadding().padding(16.dp)) {
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++            TextButton(onClick = { nav.popBackStack() }) { Text("Voltar") }
++            TextButton(onClick = { model.refresh() }, enabled = !state.busy) { Text("Atualizar") }
++        }
++        Text("Notificações", style = MaterialTheme.typography.headlineMedium, color = NavyText)
++        Row(
++            Modifier.fillMaxWidth().padding(vertical = 12.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            Text("Receber notificações", modifier = Modifier.weight(1f))
++            Switch(
++                checked = state.enabled == true,
++                onCheckedChange = model::setEnabled,
++                enabled = state.enabled != null && !state.busy,
++            )
++        }
++        if (push.enabled && state.enabled == true && !permission && Build.VERSION.SDK_INT >= 33) {
++            TextButton(onClick = { requestPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
++                Text("Permitir notificações no Android")
++            }
++        }
++        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
++        if (state.busy && state.items.isEmpty()) Text("Carregando notificações…")
++        if (!state.busy && state.error == null && state.items.isEmpty()) Text("Nenhuma notificação.")
++        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            items(state.items, key = { it.id }) { item ->
++                Card(onClick = { model.open(item.id, navigate) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
++                    Column(Modifier.padding(14.dp)) {
++                        Text(item.title ?: "Notificação", style = MaterialTheme.typography.titleMedium)
++                        item.body?.takeIf { it.isNotBlank() }?.let { Text(it) }
++                        Text(if (item.readAt == null) "Não lida" else "Lida", style = MaterialTheme.typography.labelMedium)
++                    }
++                }
++            }
++        }
++    }
++    state.detail?.let { detail ->
++        AlertDialog(
++            onDismissRequest = model::dismiss,
++            title = { Text(detail.title) },
++            text = { detail.body?.let { Text(it) } },
++            confirmButton = {
++                val spot = detail.spotId
++                if (spot != null) {
++                    TextButton(onClick = { model.dismiss(); nav.navigate(Routes.detalhe(spot)) }) {
++                        Text("Ver local do evento")
++                    }
++                } else {
++                    TextButton(onClick = model::dismiss) { Text("Fechar") }
++                }
++            },
++            dismissButton = {
++                if (detail.spotId != null) TextButton(onClick = model::dismiss) { Text("Fechar") }
++            },
++        )
++    }
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+index aa8e833..8c8faeb 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+@@ -139,8 +139,9 @@ fun PerfilScreen(navController: NavHostController) {
+                     onToggleInteresse = viewModel::toggleInterest
+                 )
+                 PreferenciasCard(
+-                    notificacoes = state.preferencias.notificacoes,
+-                    onNotificacoesChange = { value -> viewModel.updatePreferences { it.copy(notificacoes = value) } },
++                    onNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
++
++
+                     modoOffline = state.preferencias.modoOffline,
+                     onModoOfflineChange = { value -> viewModel.updatePreferences { it.copy(modoOffline = value) } },
+                 )
+@@ -895,8 +896,9 @@ private fun InteresseChip(texto: String, selecionado: Boolean, onClick: () -> Un
+ 
+ @Composable
+ private fun PreferenciasCard(
+-    notificacoes: Boolean,
+-    onNotificacoesChange: (Boolean) -> Unit,
++    onNotifications: () -> Unit,
++
++
+     modoOffline: Boolean,
+     onModoOfflineChange: (Boolean) -> Unit,
+ ) {
+@@ -927,14 +929,9 @@ private fun PreferenciasCard(
+             }
+             Spacer(Modifier.height(16.dp))
+             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-                PreferenciaRow(
+-                    icone = { Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = GreenPrimary, modifier = Modifier.size(17.dp)) },
+-                    iconeBg = GreenPrimary.copy(alpha = 0.1f),
+-                    titulo = "Notificações em Tempo Real",
+-                    descricao = "Avisar sobre eventos próximos",
+-                    checked = notificacoes,
+-                    onChange = onNotificacoesChange
+-                )
++                androidx.compose.material3.TextButton(onClick = onNotifications) {
++                    Text("Preferências de notificações")
++                }
+                 PreferenciaRow(
+                     icone = { Icon(Icons.Rounded.Map, contentDescription = null, tint = GreenPrimary, modifier = Modifier.size(17.dp)) },
+                     iconeBg = GreenPrimary.copy(alpha = 0.1f),
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+index fd98ed4..4342762 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+@@ -124,6 +124,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
+ 
+     fun logout(onDone: () -> Unit) {
+         viewModelScope.launch {
++            container.push.beforeLogout()
+             container.sessionMutex.withLock {
+                 val session = container.tokenStore.load()
+                 try {
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/NotificationsViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/NotificationsViewModel.kt
+new file mode 100644
+index 0000000..7097792
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/NotificationsViewModel.kt
+@@ -0,0 +1,96 @@
++package br.edu.uea.passanorte.ui.viewmodels
++
++import android.app.Application
++import androidx.lifecycle.AndroidViewModel
++import androidx.lifecycle.viewModelScope
++import br.edu.uea.passanorte.PassaNorteApplication
++import br.edu.uea.passanorte.data.Notification
++import br.edu.uea.passanorte.data.NotificationPreferences
++import br.edu.uea.passanorte.ui.apiCall
++import kotlinx.coroutines.async
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.launch
++
++data class NotificationContent(val title: String, val body: String?, val spotId: String? = null)
++
++data class NotificationsState(
++    val items: List<Notification> = emptyList(),
++    val enabled: Boolean? = null,
++    val busy: Boolean = false,
++    val error: String? = null,
++    val detail: NotificationContent? = null,
++)
++
++class NotificationsViewModel(app: Application) : AndroidViewModel(app) {
++    private val container = (app as PassaNorteApplication).container
++    private val api = container.notificationsApi
++    private val mutable = MutableStateFlow(NotificationsState())
++    val state = mutable.asStateFlow()
++
++    fun refresh(openId: String? = null, navigate: (Notification) -> Unit = {}) {
++        if (state.value.busy) return
++        mutable.update { it.copy(busy = true, error = null) }
++        viewModelScope.launch {
++            val inbox = async { apiCall { api.notifications().items.distinctBy { it.id } } }
++            val prefs = async { apiCall { api.preferences().enabled } }
++            val list = inbox.await()
++            val enabled = prefs.await()
++            mutable.update {
++                it.copy(
++                    items = list.getOrDefault(it.items),
++                    enabled = enabled.getOrDefault(it.enabled),
++                    busy = false,
++                    error = (list.exceptionOrNull() ?: enabled.exceptionOrNull())?.message,
++                )
++            }
++            if (openId != null && list.isSuccess) open(openId, navigate)
++        }
++    }
++
++    fun setEnabled(enabled: Boolean) {
++        if (state.value.busy) return
++        mutable.update { it.copy(busy = true, error = null) }
++        viewModelScope.launch {
++            val result = apiCall { api.updatePreferences(NotificationPreferences(enabled)).enabled }
++            mutable.update {
++                it.copy(busy = false, enabled = result.getOrDefault(it.enabled), error = result.exceptionOrNull()?.message)
++            }
++            result.getOrNull()?.let { if (it) container.push.sync() else container.push.clearNotifications() }
++        }
++    }
++
++    fun open(id: String, navigate: (Notification) -> Unit) {
++        if (state.value.busy) return
++        mutable.update { it.copy(busy = true, error = null) }
++        viewModelScope.launch {
++            val result = apiCall { api.markRead(id) }
++            val item = result.getOrNull()
++            if (item == null) {
++                mutable.update { it.copy(busy = false, error = result.exceptionOrNull()?.message) }
++                return@launch
++            }
++            mutable.update { it.copy(items = it.items.map { old -> if (old.id == id) item else old }) }
++            val source = item.sourceId
++            when {
++                source != null && (item.kind == "new_spot" || item.kind == "route_completed") -> navigate(item)
++                source != null && item.kind == "new_event" -> {
++                    val event = apiCall { container.catalogApi.events().items.firstOrNull { it.id == source } }.getOrNull()
++                    show(NotificationContent(event?.title ?: item.title ?: "Evento", event?.description ?: item.body,
++                        event?.touristSpotId))
++                }
++                source != null && item.kind == "new_route" -> {
++                    val route = apiCall { container.catalogApi.route(source) }.getOrNull()
++                    show(NotificationContent(route?.name ?: item.title ?: "Rota", route?.description ?: item.body))
++                }
++                else -> show(NotificationContent(item.title ?: "Notificação", item.body))
++            }
++            mutable.update { it.copy(busy = false) }
++        }
++    }
++
++    private fun show(content: NotificationContent) = mutable.update { it.copy(detail = content) }
++
++    fun dismiss() = mutable.update { it.copy(detail = null) }
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+index 4dbd90d..a351489 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.launch
+ 
+ data class PerfilPreferencias(
+-    val notificacoes: Boolean = true,
+     val modoOffline: Boolean = true,
+ )
+ 
+@@ -61,7 +60,6 @@ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+                 withContext(Dispatchers.IO) {
+                     val prefs = preferences(user.id)
+                     PerfilPreferencias(
+-                        notificacoes = prefs.getBoolean("notifications", true),
+                         modoOffline = prefs.getBoolean("offline", true),
+                     )
+                 }
+@@ -135,7 +133,6 @@ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+             val error = errorText(profile) ?: errorText(interests)
+             val preferencesSaved = error == null && withContext(Dispatchers.IO) {
+                 preferences(user.id).edit()
+-                    .putBoolean("notifications", draft.preferencias.notificacoes)
+                     .putBoolean("offline", draft.preferencias.modoOffline)
+                     .commit()
+             }
+diff --git a/app/src/main/res/drawable/ic_push_notification.xml b/app/src/main/res/drawable/ic_push_notification.xml
+new file mode 100644
+index 0000000..4dbaba7
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_push_notification.xml
+@@ -0,0 +1,5 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF"
++        android:pathData="M12,22a2,2 0,0 0,2 -2h-4a2,2 0,0 0,2 2zM18,16v-5a6,6 0,0 0,-5 -5.91V4a1,1 0,0 0,-2 0v1.09A6,6 0,0 0,6 11v5l-2,2h16z" />
++</vector>
+diff --git a/app/src/noPush/java/br/edu/uea/passanorte/data/PushTransport.kt b/app/src/noPush/java/br/edu/uea/passanorte/data/PushTransport.kt
+new file mode 100644
+index 0000000..5c1d004
+--- /dev/null
++++ b/app/src/noPush/java/br/edu/uea/passanorte/data/PushTransport.kt
+@@ -0,0 +1,15 @@
++package br.edu.uea.passanorte.data
++
++import android.app.Service
++import android.content.Intent
++import android.os.IBinder
++
++internal object PushTransport {
++    const val enabled = false
++    suspend fun token(): String = error("Firebase Messaging desativado.")
++    suspend fun deleteToken() = Unit
++}
++
++class PassaNorteMessagingService : Service() {
++    override fun onBind(intent: Intent?): IBinder? = null
++}
+diff --git a/app/src/push/java/br/edu/uea/passanorte/data/PushTransport.kt b/app/src/push/java/br/edu/uea/passanorte/data/PushTransport.kt
+new file mode 100644
+index 0000000..f1c567c
+--- /dev/null
++++ b/app/src/push/java/br/edu/uea/passanorte/data/PushTransport.kt
+@@ -0,0 +1,26 @@
++package br.edu.uea.passanorte.data
++
++import br.edu.uea.passanorte.PassaNorteApplication
++import com.google.firebase.messaging.FirebaseMessaging
++import com.google.firebase.messaging.FirebaseMessagingService
++import com.google.firebase.messaging.RemoteMessage
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.tasks.await
++
++internal object PushTransport {
++    const val enabled = true
++    suspend fun token(): String = FirebaseMessaging.getInstance().token.await()
++    suspend fun deleteToken() { FirebaseMessaging.getInstance().deleteToken().await() }
++}
++
++class PassaNorteMessagingService : FirebaseMessagingService() {
++    private val push get() = (application as PassaNorteApplication).container.push
++
++    override fun onNewToken(token: String) {
++        runBlocking { push.sync() }
++    }
++
++    override fun onMessageReceived(message: RemoteMessage) {
++        message.data["notification_id"]?.let { id -> runBlocking { push.receive(id) } }
++    }
++}
