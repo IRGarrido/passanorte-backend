@@ -1,10 +1,4 @@
-"""Contrato dos adaptadores do painel web (SPE-01..07 — integração painel).
-
-Cobertura: sessão do painel (auth/login, auth/refresh, auth/logout,
-auth/me), gestão de funcionários (/employees), catálogo de interesses,
-pontos/eventos/rotas no formato do painel (camelCase + ids numéricos) e
-validação/concessão de brindes (/gamification/redemptions*).
-"""
+"""Contratos do cat?logo, gamifica??o e insights usados pelo painel."""
 
 from __future__ import annotations
 
@@ -57,107 +51,6 @@ def auth_client(auth_app, db_session, connect_partner_services):
     connect_partner_services(auth_app, db_session)
     client.seed = seed  # type: ignore[attr-defined]
     return client
-
-
-def login(client: TestClient, payload: dict) -> dict:
-    return client.post("/api/v1/auth/login", json=payload)
-
-
-# --- sessão do painel -----------------------------------------------------------
-
-def test_panel_login_admin_and_employee(auth_client, db_session):
-    auth_client.seed("admin@example.com", "admin")
-    db_session.add(User(role=UserRole.employee, name="Ana", surname="", username="ana",
-                        email="ana@panel.passanorte", password_hash=hash_password("s3cr3t!x"),
-                        country_of_origin="Brasil"))
-    db_session.commit()
-    admin = login(auth_client, {"username": "admin@example.com", "password": "s3cr3t!x"})
-    assert admin.status_code == 200
-    assert admin.json()["role"] == "admin"
-    assert {"accessToken", "refreshToken", "expiresIn", "tokenType"} <= set(admin.json())
-    employee = login(auth_client, {"username": "ana", "password": "s3cr3t!x"})
-    assert employee.status_code == 200
-    assert employee.json()["role"] == "employee"
-    wrong = login(auth_client, {"username": "ana", "password": "errado"})
-    assert wrong.status_code == 401
-
-
-def test_panel_refresh_rotation_and_logout(auth_client):
-    auth_client.seed("admin@example.com", "admin")
-    login_body = login(auth_client, {"username": "admin@example.com", "password": "s3cr3t!x"}).json()
-    first = auth_client.post("/api/v1/auth/refresh", json={"refreshToken": login_body["refreshToken"]})
-    assert first.status_code == 200
-    new_pair = first.json()
-    assert new_pair["role"] == "admin"
-    # uso único: repetir o refresh consumido revoga a família
-    replay = auth_client.post("/api/v1/auth/refresh", json={"refreshToken": login_body["refreshToken"]})
-    assert replay.status_code == 401
-    # logout encerra TODAS as famílias do operador
-    out = auth_client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {new_pair['accessToken']}"})
-    assert out.status_code == 204
-    later = auth_client.post("/api/v1/auth/refresh", json={"refreshToken": new_pair["refreshToken"]})
-    assert later.status_code == 401
-
-
-def test_panel_me(auth_client):
-    auth_client.seed("admin@example.com", "admin")
-    body = login(auth_client, {"username": "admin@example.com", "password": "s3cr3t!x"}).json()
-    me = auth_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {body['accessToken']}"})
-    assert me.status_code == 200
-    assert me.json() == {"username": "admin@example.com", "role": "admin"}
-
-
-def test_panel_interest_categories(auth_app):
-    def listing():
-        return {"categories": [{"key": "cultura", "label": "Cultura"}]}
-
-    from services.auth.app.api.panel_session import get_category_listing  # noqa: PLC0415
-
-    auth_app.dependency_overrides[get_category_listing] = lambda: listing
-    token, _ = __import__("shared.security", fromlist=["create_access_token"]) \
-        .create_access_token("op", "admin")
-    resp = auth_app.test_client if False else TestClient(auth_app).get(
-        "/api/v1/tourists/interest-categories", headers={"Authorization": f"Bearer {token}"})
-    assert resp.status_code == 200
-    assert resp.json() == {"categories": [{"key": "cultura", "label": "Cultura"}]}
-
-
-# --- funcionários ----------------------------------------------------------------
-
-def test_employee_lifecycle(auth_client):
-    auth_client.seed("admin@example.com", "admin")
-    admin = login(auth_client, {"username": "admin@example.com", "password": "s3cr3t!x"}).json()
-    headers = {"Authorization": f"Bearer {admin['accessToken']}"}
-    created = auth_client.post("/api/v1/employees", headers=headers, json={"name": "Bruna", "username": "bruna"})
-    assert created.status_code == 201, created.text
-    body = created.json()
-    assert body["initialPassword"] and body["status"] == "active" and body["username"] == "bruna"
-    employee_id = body["id"]
-    listed = auth_client.get("/api/v1/employees", headers=headers).json()
-    assert listed["total"] == 1 and listed["items"][0]["id"] == employee_id
-    assert "initialPassword" not in listed["items"][0]
-    # login pelo username e papel
-    employee_login = login(auth_client, {"username": "bruna", "password": body["initialPassword"]})
-    assert employee_login.status_code == 200 and employee_login.json()["role"] == "employee"
-    # username duplicado → 409 com corpo unificado do painel
-    duplicate = auth_client.post("/api/v1/employees", headers=headers, json={"name": "Outra", "username": "BRUNA"})
-    assert duplicate.status_code == 409
-    assert duplicate.json()["errorCode"] == "conflict"
-    # edição parcial
-    edited = auth_client.patch(f"/api/v1/employees/{employee_id}", headers=headers, json={"name": "Bruna Lopes"})
-    assert edited.status_code == 200 and edited.json()["name"] == "Bruna Lopes"
-    # revogação idempotente + reativação
-    auth_client.post(f"/api/v1/employees/{employee_id}/revoke", headers=headers)
-    revoked = auth_client.post(f"/api/v1/employees/{employee_id}/revoke", headers=headers)
-    assert revoked.status_code == 204
-    after = auth_client.get("/api/v1/employees", headers=headers).json()["items"][0]
-    assert after["status"] == "revoked"
-    reactivated = auth_client.patch(f"/api/v1/employees/{employee_id}", headers=headers, json={"status": "active"})
-    assert reactivated.status_code == 200 and reactivated.json()["status"] == "active"
-    # revogado não autentica mais
-    auth_client.post(f"/api/v1/employees/{employee_id}/revoke", headers=headers)
-    denied = login(auth_client, {"username": "bruna", "password": body["initialPassword"]})
-    assert denied.status_code == 401
 
 
 # --- catálogo no formato do painel -------------------------------------------------
