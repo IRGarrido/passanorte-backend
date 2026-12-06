@@ -19,11 +19,19 @@ from smoke_s5 import synthetic_cnpj
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--load", action="store_true")
+    parser.add_argument("--http2", action="store_true", help="Require HTTP/2 for the load probe")
     parser.add_argument("--exercise-outage", action="store_true")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    if args.http2 and not args.load:
+        parser.error("--http2 requires --load")
+    if args.http2:
+        try:
+            import h2  # noqa: F401
+        except ImportError:
+            parser.error('--http2 requires the optional dependency httpx[http2]')
     tls = ssl.create_default_context(cafile="secrets/edge.crt")
-    with httpx.Client(base_url="https://localhost:8443", verify=tls, timeout=30,
+    with httpx.Client(base_url="https://localhost:8443", verify=tls, timeout=30, trust_env=False,
                       limits=httpx.Limits(max_connections=60, max_keepalive_connections=60)) as client:
         def req(method, path, **kw):
             for _ in range(70):
@@ -45,32 +53,45 @@ def main():
             time.sleep(61)
             async def burst():
                 async with httpx.AsyncClient(base_url="https://localhost:8443", verify=tls, timeout=30,
+                        http2=args.http2, trust_env=False,
                         limits=httpx.Limits(max_connections=50, max_keepalive_connections=50,
                                            keepalive_expiry=120)) as load_client:
                     async def query():
                         start = time.perf_counter()
                         response = await load_client.get("/api/v1/dashboard/summary?period=all", headers=admin)
                         return (response.status_code, (time.perf_counter() - start) * 1000,
-                                response.headers.get("x-kong-upstream-latency"))
+                                response.headers.get("x-kong-upstream-latency"),
+                                response.headers.get("x-kong-proxy-latency"), response.http_version)
                     cold = await asyncio.gather(*(query() for _ in range(50)))
                     warm = await asyncio.gather(*(query() for _ in range(50)))
                     return cold, warm
 
             cold, samples = asyncio.run(burst())
+            protocols = sorted({sample[4] for sample in cold + samples})
             values = sorted(sample[1] for sample in samples)
+
+            def header_p95(index):
+                measured = sorted(int(sample[index]) for sample in samples if sample[index] is not None)
+                return measured[math.ceil(len(measured) * .95) - 1] if measured else None
+
             report = {"timestamp": datetime.now(UTC).isoformat(), "clients": 50, "authenticated_identities": 1,
                       "endpoint": "/api/v1/dashboard/summary?period=all", "samples": 50,
                       "generator": "httpx.AsyncClient / asyncio.gather", "connections": "reused HTTPS connections",
+                      "http_versions": protocols,
                       "cold_p95_ms": sorted(s[1] for s in cold)[47],
                       "cold_successes": sum(s[0] == 200 for s in cold),
-                      "upstream_p95_ms": sorted(int(s[2] or 0) for s in samples)[47],
+                      "upstream_p95_ms": header_p95(2), "kong_proxy_p95_ms": header_p95(3),
                       "p50_ms": statistics.median(values), "p95_ms": values[math.ceil(len(values) * .95) - 1],
                       "max_ms": max(values), "successes": sum(s[0] == 200 for s in samples),
                       "dataset": req("GET", "/dashboard/summary?period=all", headers=admin).json()}
             if args.report:
                 args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
             print(json.dumps(report), flush=True)
-            assert report["successes"] == 50 and report["p95_ms"] <= 500
+            if args.http2 and protocols != ["HTTP/2"]:
+                raise SystemExit(f"Expected HTTP/2 on HTTPS/Kong, negotiated {', '.join(protocols)}")
+            if report["successes"] != 50 or report["p95_ms"] > 500:
+                raise SystemExit(f"Load target failed: {report['successes']}/50 successful, "
+                                 f"p95 {report['p95_ms']:.2f} ms (target: 500 ms)")
             return
 
         marker = uuid4().hex

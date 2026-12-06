@@ -1,0 +1,70 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+@@ -190,7 +190,7 @@
+                     TitleBlock(spot)
+                     CheckinCard { navController.navigate(Routes.checkin(spot.id)) }
+                     HorariosCard(spot)
+-                    ComoChegarSection(spot.latitude, spot.longitude)
++                    ComoChegarSection(spot.latitude, spot.longitude, spot.mapsUrl)
+                     HistoriaSection(spot.description)
+                     EventosSection(spot.events)
+                     Spacer(Modifier.height(16.dp))
+@@ -606,7 +606,7 @@
+ }
+ 
+ @Composable
+-private fun ComoChegarSection(latitude: Double, longitude: Double) {
++private fun ComoChegarSection(latitude: Double, longitude: Double, directionsUrl: String) {
+     val mapsUrl = Uri.parse("https://www.google.com/maps/search/").buildUpon()
+         .appendQueryParameter("api", "1")
+         .appendQueryParameter("query", "$latitude,$longitude")
+@@ -617,7 +617,10 @@
+         TextButton(onClick = { failed = runCatching { handler.openUri(mapsUrl) }.isFailure }) {
+             Text("Abrir no mapa")
+         }
+-        if (failed) Text("Não foi possível abrir o mapa.")
++        TextButton(onClick = { failed = runCatching { handler.openUri(directionsUrl) }.isFailure }) {
++            Text("Traçar trajeto no Google Maps")
++        }
++        if (failed) Text("Não foi possível abrir o Google Maps ou o navegador.")
+     }
+ }
+ 
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+@@ -127,12 +127,12 @@
+                                     item = item,
+                                     onClick = {
+                                         val routeId = item.route?.id ?: item.enrollment?.routeId
+-                                        val firstPoint = item.route?.points?.firstOrNull()
++                                        val nextPoint = item.enrollment?.pending?.firstOrNull() ?: item.route?.points?.firstOrNull()
+                                         if (routeId != null) {
+                                             if (item.completed) {
+                                                 navController.navigate(Routes.conclusao(routeId))
+-                                            } else if (firstPoint != null) {
+-                                                navController.navigate(Routes.detalhe(firstPoint))
++                                            } else if (nextPoint != null) {
++                                                navController.navigate(Routes.detalhe(nextPoint))
+                                             }
+                                         }
+                                     },
+@@ -194,7 +194,7 @@
+     val enrolled = item.enrollment != null
+     val statusLabel = when {
+         item.completed -> "Concluída"
+-        enrolled -> "Em andamento"
++        enrolled -> "Visitas pendentes"
+         else -> "Inscrição disponível"
+     }
+     val statusColor = when {
+@@ -288,7 +288,7 @@
+                         modifier = Modifier.clickable { item.route?.id?.let(onEnroll) }
+                     ) {
+                         Text(
+-                            text = "Iniciar rota",
++                            text = "Inscrever-se na rota",
+                             fontSize = 11.sp,
+                             fontWeight = FontWeight.Bold,
+                             lineHeight = 16.sp,

@@ -1,0 +1,182 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+index 328e007..131048a 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+@@ -64,6 +64,10 @@ fun MinhasRotasScreen(navController: NavHostController) {
+         if (!state.loading && !state.working) viewModel.refreshForRevision(revision)
+     }
+ 
++    val inProgress = state.routes.filter { it.enrollment?.status == "in_progress" }
++    val available = state.routes.filter { it.enrollment == null && it.route?.isActive == true }
++    val completed = state.routes.filter { it.completed }
++
+     Column(
+         modifier = Modifier
+             .fillMaxSize()
+@@ -103,7 +107,69 @@ fun MinhasRotasScreen(navController: NavHostController) {
+                         enabled = !state.working && !state.loading,
+                     ) { Text("Crédito pendente ${index + 1} · Tentar novamente") }
+                 }
++                state.errorMessage?.let { message ->
++                    Text(
++                        text = message,
++                        fontSize = 14.sp,
++                        lineHeight = 20.sp,
++                        color = CompassBrown,
++                        modifier = Modifier.padding(vertical = 8.dp)
++                    )
++                }
++                if (state.loading && state.routes.isEmpty()) {
++                    Box(
++                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
++                        contentAlignment = Alignment.Center,
++                    ) {
++                        CircularProgressIndicator(color = GreenPrimary)
++                    }
++                } else {
++                    val showEmpty = state.errorMessage == null
++                    val actionsEnabled = !state.loading && !state.working
++                    val openRoute: (RouteWithProgress) -> Unit = { item ->
++                        item.enrollment?.let { enrollment ->
++                            if (item.completed) {
++                                navController.navigate(Routes.conclusao(enrollment.routeId))
++                            } else {
++                                enrollment.pending.firstOrNull()?.let { point ->
++                                    navController.navigate(Routes.detalhe(point))
++                                }
++                            }
++                        }
++                    }
++                    RouteSection(
++                        title = "Rotas em andamento",
++                        items = inProgress,
++                        emptyMessage = "Você ainda não tem rotas em andamento.",
++                        showEmpty = showEmpty,
++                        actionsEnabled = actionsEnabled,
++                        onOpen = openRoute,
++                        onEnroll = viewModel::enroll,
++                        onWithdraw = viewModel::withdraw,
++                    )
++                    RouteSection(
++                        title = "Rotas disponíveis para inscrição",
++                        items = available,
++                        emptyMessage = "Nenhuma rota disponível para inscrição.",
++                        showEmpty = showEmpty,
++                        actionsEnabled = actionsEnabled,
++                        onOpen = openRoute,
++                        onEnroll = viewModel::enroll,
++                        onWithdraw = viewModel::withdraw,
++                    )
++                    RouteSection(
++                        title = "Histórico de rotas",
++                        items = completed,
++                        emptyMessage = "Você ainda não concluiu nenhuma rota.",
++                        showEmpty = showEmpty,
++                        actionsEnabled = actionsEnabled,
++                        onOpen = openRoute,
++                        onEnroll = viewModel::enroll,
++                        onWithdraw = viewModel::withdraw,
++                    )
++                }
+                 if (state.savedPoints.isNotEmpty()) {
++                    Spacer(Modifier.height(20.dp))
+                     Text("Pontos salvos", fontWeight = FontWeight.SemiBold, color = NavyText)
+                     Spacer(Modifier.height(8.dp))
+                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+@@ -125,60 +191,6 @@ fun MinhasRotasScreen(navController: NavHostController) {
+                     }
+                     Spacer(Modifier.height(16.dp))
+                 }
+-                state.errorMessage?.let { message ->
+-                    Text(
+-                        text = message,
+-                        fontSize = 14.sp,
+-                        lineHeight = 20.sp,
+-                        color = CompassBrown,
+-                        modifier = Modifier.padding(vertical = 8.dp)
+-                    )
+-                }
+-                when {
+-                    state.loading && state.routes.isEmpty() -> {
+-                        Row(
+-                            modifier = Modifier
+-                                .fillMaxWidth()
+-                                .padding(vertical = 24.dp),
+-                            horizontalArrangement = Arrangement.Center,
+-                            verticalAlignment = Alignment.CenterVertically
+-                        ) {
+-                            CircularProgressIndicator(color = GreenPrimary)
+-                        }
+-                    }
+-                    state.routes.isEmpty() -> {
+-                        Text(
+-                            text = "Você ainda não está em nenhuma rota oficial.",
+-                            fontSize = 14.sp,
+-                            lineHeight = 20.sp,
+-                            color = BodyText,
+-                            modifier = Modifier.padding(vertical = 8.dp)
+-                        )
+-                    }
+-                    else -> {
+-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-                            state.routes.forEach { item ->
+-                                RotaCard(
+-                                    item = item,
+-                                    onClick = {
+-                                        val routeId = item.route?.id ?: item.enrollment?.routeId
+-                                        val nextPoint = item.enrollment?.pending?.firstOrNull()
+-                                        if (routeId != null) {
+-                                            if (item.completed) {
+-                                                navController.navigate(Routes.conclusao(routeId))
+-                                            } else if (nextPoint != null) {
+-                                                navController.navigate(Routes.detalhe(nextPoint))
+-                                            }
+-                                        }
+-                                    },
+-                                    actionsEnabled = !state.loading && !state.working,
+-                                    onWithdraw = viewModel::withdraw,
+-                                    onEnroll = viewModel::enroll,
+-                                )
+-                            }
+-                        }
+-                    }
+-                }
+                 Spacer(Modifier.height(20.dp))
+                 Text("Histórico de visitas", fontWeight = FontWeight.SemiBold, color = NavyText)
+                 if (state.history.isEmpty() && !state.loading && state.errorMessage == null) {
+@@ -237,6 +249,35 @@ private fun Header() {
+     }
+ }
+ 
++@Composable
++private fun RouteSection(
++    title: String,
++    items: List<RouteWithProgress>,
++    emptyMessage: String,
++    showEmpty: Boolean,
++    actionsEnabled: Boolean,
++    onOpen: (RouteWithProgress) -> Unit,
++    onEnroll: (String) -> Unit,
++    onWithdraw: (String) -> Unit,
++) {
++    Spacer(Modifier.height(20.dp))
++    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = NavyText)
++        if (items.isEmpty() && showEmpty) {
++            Text(emptyMessage, fontSize = 14.sp, color = BodyText)
++        }
++        items.forEach { item ->
++            RotaCard(
++                item = item,
++                onClick = { onOpen(item) },
++                onEnroll = onEnroll,
++                onWithdraw = onWithdraw,
++                actionsEnabled = actionsEnabled,
++            )
++        }
++    }
++}
++
+ @Composable
+ private fun RotaCard(
+     item: RouteWithProgress,

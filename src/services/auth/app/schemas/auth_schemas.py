@@ -70,6 +70,10 @@ class MeUpdate(BaseModel):
     phone: str | None = None
 
 
+class OwnProfileResponse(MeResponse):
+    phone: str | None = None
+
+
 class InterestsUpdate(BaseModel):
     category_ids: list[str] = Field(default_factory=list)
 
