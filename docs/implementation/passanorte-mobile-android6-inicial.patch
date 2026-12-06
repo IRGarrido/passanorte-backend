@@ -1,0 +1,619 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt b/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
+index c1b9e7b..120c519 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
+@@ -1,9 +1,13 @@
+ package br.edu.uea.passanorte.ui.components
+ 
++import br.edu.uea.passanorte.R
++import androidx.compose.ui.res.stringResource
+ import androidx.navigation.NavHostController
+ import br.edu.uea.passanorte.Routes
+ import androidx.compose.foundation.background
+-import androidx.compose.foundation.clickable
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
++import androidx.compose.ui.semantics.Role
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -69,11 +73,11 @@ fun PassaNorteBottomBar(
+     onNavigate: (String) -> Unit
+ ) {
+     val items = listOf(
+-        BottomNavItem("home", "Descoberta", Icons.Rounded.Explore, iconSize = 20.dp),
+-        BottomNavItem("minhas_rotas", "Minhas Rotas", Icons.Rounded.Map, iconSize = 18.dp, showDot = true),
+-        BottomNavItem("guia_ia", "Guia IA", Icons.Rounded.AutoAwesome, iconSize = 22.dp),
+-        BottomNavItem(Routes.CUPONS, "Cupons", Icons.Rounded.ConfirmationNumber),
+-        BottomNavItem("perfil", "Perfil", Icons.Rounded.Person, iconSize = 16.dp)
++        BottomNavItem("home", stringResource(R.string.a6_nav_explore), Icons.Rounded.Explore, iconSize = 20.dp),
++        BottomNavItem("minhas_rotas", stringResource(R.string.a6_nav_routes), Icons.Rounded.Map, iconSize = 18.dp, showDot = true),
++        BottomNavItem("guia_ia", stringResource(R.string.a6_nav_guide), Icons.Rounded.AutoAwesome, iconSize = 22.dp),
++        BottomNavItem(Routes.CUPONS, stringResource(R.string.a6_nav_coupons), Icons.Rounded.ConfirmationNumber),
++        BottomNavItem("perfil", stringResource(R.string.a6_nav_profile), Icons.Rounded.Person, iconSize = 16.dp)
+     )
+     Column(
+         modifier = Modifier
+@@ -85,7 +89,8 @@ fun PassaNorteBottomBar(
+             modifier = Modifier
+                 .fillMaxWidth()
+                 .height(80.dp)
+-                .padding(horizontal = 16.dp),
++                .padding(horizontal = 8.dp)
++                .selectableGroup(),
+             horizontalArrangement = Arrangement.spacedBy(4.dp),
+             verticalAlignment = Alignment.CenterVertically
+         ) {
+@@ -125,7 +130,9 @@ private fun RowScope.BottomBarButton(
+     Column(
+         modifier = Modifier
+             .weight(1f)
+-            .clickable(
++            .selectable(
++                selected = selected,
++                role = Role.Tab,
+                 interactionSource = MutableInteractionSource(),
+                 indication = null,
+                 onClick = onClick
+@@ -143,7 +150,7 @@ private fun RowScope.BottomBarButton(
+         ) {
+             Icon(
+                 imageVector = item.icon,
+-                contentDescription = item.label,
++                contentDescription = null,
+                 tint = tint,
+                 modifier = Modifier.size(item.iconSize)
+             )
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+index 1235ac8..0de3c08 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+@@ -1,5 +1,10 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.res.stringResource
+ import android.Manifest
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+@@ -152,7 +157,7 @@ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+                     },
+                     enabled = state.spot != null && !state.submitting && !state.locating,
+                 ) {
+-                    Text("Atualizar localização")
++                    Text(stringResource(R.string.a6_checkin_refresh_location))
+                 }
+                 ValidationModule(
+                     spot = state.spot,
+@@ -161,12 +166,17 @@ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+                     submitting = state.submitting,
+                     result = state.result,
+                 )
+-                state.locationMessage?.let { Text(it, color = BodyText) }
++                state.locationMessage?.let {
++                    Text(it, color = BodyText, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
++                }
+                 state.result?.let { result ->
+-                    when (result.rewardStatus) {
+-                        "pending" -> Text("Visita registrada. Crédito pendente em Minhas Rotas.")
+-                        "confirmed" -> Text("Crédito confirmado. Saldo: ${result.balance ?: "indisponível"}.")
++                    val message = when (result.rewardStatus) {
++                        "pending" -> stringResource(R.string.a6_checkin_reward_pending)
++                        "confirmed" -> result.balance?.let { stringResource(R.string.a6_checkin_reward_confirmed, it) }
++                            ?: stringResource(R.string.a6_checkin_reward_confirmed_no_balance)
++                        else -> null
+                     }
++                    message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                 }
+                 state.affectedRoutes.forEach { route -> ProgressCard(route) }
+                 state.newCompletions.forEach { route ->
+@@ -897,7 +907,7 @@ private fun ActionButtons(
+             modifier = Modifier
+                 .fillMaxWidth()
+                 .height(48.dp)
+-                .clickable(enabled = enabled, onClick = onConfirmar),
++                .clickable(enabled = enabled, role = Role.Button, onClick = onConfirmar),
+         ) {
+             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                 Row(verticalAlignment = Alignment.CenterVertically) {
+@@ -917,7 +927,7 @@ private fun ActionButtons(
+                     }
+                     Spacer(Modifier.width(8.dp))
+                     Text(
+-                        text = if (submitting) "Registrando visita..." else "Confirmar visita",
++                        text = stringResource(if (submitting) R.string.a6_checkin_submitting else R.string.a6_checkin_confirm),
+                         fontSize = 14.sp,
+                         fontWeight = FontWeight.SemiBold,
+                         lineHeight = 20.sp,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CouponsScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CouponsScreen.kt
+index d7e286d..62431c7 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CouponsScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CouponsScreen.kt
+@@ -1,5 +1,10 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.heading
++import br.edu.uea.passanorte.R
++import androidx.compose.ui.res.stringResource
+ import android.content.ClipData
+ import android.content.ClipboardManager
+ import android.content.Context
+@@ -73,15 +78,18 @@ fun CouponsScreen(nav: NavHostController) {
+ 
+     Column(Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()) {
+         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+-            Text("Cupons", style = MaterialTheme.typography.headlineMedium, color = NavyText)
+-            Text(state.balance?.let { "Saldo: $it guaranás" } ?: "Saldo indisponível")
++            Text(stringResource(R.string.a6_nav_coupons), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = NavyText)
++            Text(
++                state.balance?.let { stringResource(R.string.a6_coupon_balance, it) }
++                    ?: stringResource(R.string.a6_balance_unavailable),
++            )
+             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                 if (walletSelected) {
+-                    TextButton(onClick = { walletSelected = false }) { Text("Catálogo") }
+-                    Button(onClick = { model.refresh() }) { Text("Meus Cupons") }
++                    TextButton(onClick = { walletSelected = false }) { Text(stringResource(R.string.a6_coupon_catalog)) }
++                    Button(onClick = { model.refresh() }) { Text(stringResource(R.string.a6_coupon_wallet)) }
+                 } else {
+-                    Button(onClick = { model.refresh() }) { Text("Catálogo") }
+-                    TextButton(onClick = { walletSelected = true; model.refresh() }) { Text("Meus Cupons") }
++                    Button(onClick = { model.refresh() }) { Text(stringResource(R.string.a6_coupon_catalog)) }
++                    TextButton(onClick = { walletSelected = true; model.refresh() }) { Text(stringResource(R.string.a6_coupon_wallet)) }
+                 }
+             }
+         }
+@@ -91,17 +99,17 @@ fun CouponsScreen(nav: NavHostController) {
+             verticalArrangement = Arrangement.spacedBy(10.dp),
+         ) {
+             if (busy) item { CircularProgressIndicator(Modifier.size(24.dp)) }
+-            state.message?.let { message -> item { Text(message) } }
++            state.message?.let { message -> item { Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
+             if (!walletSelected) {
+                 items(state.pending.toList(), key = { "pending-$it" }) { id ->
+                     val title = state.catalog.firstOrNull { it.id == id }?.title
+                         ?: state.receipts.firstOrNull { it.couponId == id }?.snapshot?.title
+                     Card(Modifier.fillMaxWidth()) {
+                         Column(Modifier.padding(16.dp)) {
+-                            Text(title ?: "Resgate pendente")
+-                            Text("A confirmação do resgate ainda não chegou.")
++                            Text(title ?: stringResource(R.string.a6_coupon_pending))
++                            Text(stringResource(R.string.a6_coupon_pending_explain))
+                             TextButton(onClick = { model.redeem(id) }, enabled = !busy) {
+-                                Text("Retomar resgate pendente")
++                                Text(stringResource(R.string.a6_coupon_resume))
+                             }
+                         }
+                     }
+@@ -109,7 +117,7 @@ fun CouponsScreen(nav: NavHostController) {
+             }
+             if (walletSelected) {
+                 if (state.receipts.isEmpty() && !busy && state.message == null) {
+-                    item { Text("Você ainda não resgatou nenhum cupom.") }
++                    item { Text(stringResource(R.string.a6_coupon_wallet_empty)) }
+                 }
+                 items(state.receipts, key = { it.id }) { receipt ->
+                     Card(onClick = { receiptId = receipt.id }, modifier = Modifier.fillMaxWidth()) {
+@@ -122,7 +130,7 @@ fun CouponsScreen(nav: NavHostController) {
+                 }
+             } else {
+                 if (state.catalog.isEmpty() && !busy && state.message == null) {
+-                    item { Text("Nenhum cupom no catálogo.") }
++                    item { Text(stringResource(R.string.a6_coupon_catalog_empty)) }
+                 }
+                 items(state.catalog, key = { it.id }) { coupon ->
+                     Card(onClick = { model.showCoupon(coupon) }, modifier = Modifier.fillMaxWidth()) {
+@@ -130,7 +138,7 @@ fun CouponsScreen(nav: NavHostController) {
+                             Text(coupon.title, style = MaterialTheme.typography.titleMedium)
+                             Text(coupon.partnerName)
+                             Text(coupon.benefit, maxLines = 2)
+-                            Text("${coupon.cost} guaranás · ${coupon.offerStatus(state.balance)}")
++                            Text(stringResource(R.string.a6_coupon_offer, coupon.cost, coupon.offerStatus(state.balance)))
+                         }
+                     }
+                 }
+@@ -151,22 +159,22 @@ fun CouponsScreen(nav: NavHostController) {
+                 ) {
+                     Text(coupon.partnerName)
+                     Text(coupon.benefit)
+-                    Text("Condições", style = MaterialTheme.typography.titleSmall)
++                    Text(stringResource(R.string.a6_coupon_terms), style = MaterialTheme.typography.titleSmall)
+                     Text(coupon.conditions)
+-                    Text("${coupon.cost} guaranás · ${coupon.offerStatus(state.balance)}")
++                    Text(stringResource(R.string.a6_coupon_offer, coupon.cost, coupon.offerStatus(state.balance)))
+                     if (coupon.redeemable && !pending && state.balance?.let { it >= coupon.cost } == true) {
+-                        Text("Ao confirmar, o valor será debitado do seu saldo.")
++                        Text(stringResource(R.string.a6_coupon_confirm_hint))
+                     }
+-                    state.message?.let { Text(it) }
++                    state.message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                 }
+             },
+             confirmButton = {
+                 TextButton(
+                     onClick = { model.redeem(coupon.id) },
+                     enabled = !busy && (pending || coupon.redeemable && state.balance?.let { it >= coupon.cost } == true),
+-                ) { Text(if (pending) "Consultar resgate pendente" else "Confirmar resgate") }
++                ) { Text(if (pending) stringResource(R.string.a6_coupon_check_pending) else stringResource(R.string.a6_coupon_confirm)) }
+             },
+-            dismissButton = { TextButton(onClick = model::dismissCoupon, enabled = !state.redeeming) { Text("Voltar") } },
++            dismissButton = { TextButton(onClick = model::dismissCoupon, enabled = !state.redeeming) { Text(stringResource(R.string.a6_coupon_back)) } },
+         )
+     }
+     state.receipts.firstOrNull { it.id == receiptId }?.let { receipt ->
+@@ -174,28 +182,31 @@ fun CouponsScreen(nav: NavHostController) {
+     }
+ }
+ 
++@Composable
+ private fun Coupon.offerStatus(balance: Long?): String = when {
+-    alreadyRedeemed -> "Já resgatado"
+-    !isActive -> "Indisponível"
+-    availability <= 0 -> "Esgotado"
+-    balance != null && balance < cost -> "Saldo insuficiente"
+-    else -> "$availability disponíveis"
++    alreadyRedeemed -> stringResource(R.string.a6_coupon_redeemed)
++    !isActive -> stringResource(R.string.a6_coupon_unavailable)
++    availability <= 0 -> stringResource(R.string.a6_coupon_sold_out)
++    balance != null && balance < cost -> stringResource(R.string.a6_coupon_insufficient)
++    else -> stringResource(R.string.a6_coupon_quantity, availability)
+ }
+ 
++@Composable
+ private fun CouponReceipt.useStatus(): String {
+-    if (status != "used") return "Disponível para uso"
++    if (status != "used") return stringResource(R.string.a6_coupon_usable)
+     val date = usedAt?.let {
+         runCatching {
+             OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault())
+                 .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+         }.getOrDefault(it)
+     }
+-    return date?.let { "Utilizado em $it" } ?: "Utilizado"
++    return date?.let { stringResource(R.string.a6_coupon_used_date, it) } ?: stringResource(R.string.a6_coupon_used)
+ }
+ 
+ @Composable
+ private fun ReceiptDialog(receipt: CouponReceipt, close: () -> Unit) {
+     val context = LocalContext.current
++    val clipboardLabel = stringResource(R.string.a6_coupon_clipboard)
+     var copied by remember(receipt.id) { mutableStateOf(false) }
+     AlertDialog(
+         onDismissRequest = close,
+@@ -210,16 +221,16 @@ private fun ReceiptDialog(receipt: CouponReceipt, close: () -> Unit) {
+                 Text(receipt.snapshot.conditions)
+                 Text(receipt.useStatus())
+                 if (receipt.status == "available") CouponQr(receipt.qrSvg)
+-                Text(receipt.code, style = MaterialTheme.typography.bodyMedium)
++                Text(stringResource(R.string.a6_coupon_code, receipt.code), style = MaterialTheme.typography.bodyMedium)
+             }
+         },
+-        dismissButton = { TextButton(onClick = close) { Text("Fechar") } },
++        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.a6_coupon_close)) } },
+         confirmButton = {
+             TextButton(onClick = {
+                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+-                clipboard?.setPrimaryClip(ClipData.newPlainText("Código do cupom", receipt.code))
++                clipboard?.setPrimaryClip(ClipData.newPlainText(clipboardLabel, receipt.code))
+                 copied = clipboard != null
+-            }) { Text(if (copied) "Copiado" else "Copiar código") }
++            }) { Text(if (copied) stringResource(R.string.a6_coupon_copied) else stringResource(R.string.a6_coupon_copy)) }
+         },
+     )
+ }
+@@ -243,11 +254,12 @@ private fun CouponQr(svg: String) {
+         } else null
+     }
+     if (geometry == null) {
+-        Text("QR indisponível. Use o código abaixo.")
++        Text(stringResource(R.string.a6_coupon_qr_unavailable))
+         return
+     }
+     val (units, path) = geometry
+-    Canvas(Modifier.size(192.dp).background(Color.White).semantics { contentDescription = "QR do cupom" }) {
++    val label = stringResource(R.string.a6_coupon_qr)
++    Canvas(Modifier.size(192.dp).background(Color.White).semantics { contentDescription = label }) {
+         val factor = size.width / units
+         scale(factor, factor, pivot = Offset.Zero) {
+             drawPath(path, Color.Black, style = Stroke(width = 1f))
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt
+index 8a19103..c5abeb1 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt
+@@ -1,5 +1,9 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.res.stringResource
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.border
+@@ -128,7 +132,7 @@ fun GuiaIaScreen(navController: NavHostController) {
+             texto = mensagem,
+             onTextoChange = { mensagem = it },
+             sending = state.sending,
+-            errorMessage = state.errorMessage,
++            errorMessage = state.errorMessage.takeIf { state.conversationLoaded },
+             onSend = { content ->
+                 chatViewModel.send(content)
+                 mensagem = ""
+@@ -614,26 +618,29 @@ private fun ConnectionBanner(
+             modifier = Modifier.padding(16.dp),
+             verticalArrangement = Arrangement.spacedBy(8.dp)
+         ) {
+-            Row(
+-                verticalAlignment = Alignment.CenterVertically,
+-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+-            ) {
+-                CircularProgressIndicator(
+-                    color = GreenPrimary,
+-                    strokeWidth = 2.dp,
+-                    modifier = Modifier.size(14.dp)
+-                )
+-                Text(
+-                    text = "Conectando ao Guia IA…",
+-                    fontSize = 12.sp,
+-                    fontWeight = FontWeight.Medium,
+-                    letterSpacing = 0.25.sp,
+-                    color = BodyText
+-                )
++            if (errorMessage == null) {
++                Row(
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.spacedBy(8.dp)
++                ) {
++                    CircularProgressIndicator(
++                        color = GreenPrimary,
++                        strokeWidth = 2.dp,
++                        modifier = Modifier.size(14.dp)
++                    )
++                    Text(
++                        text = stringResource(R.string.a6_guide_connecting),
++                        fontSize = 12.sp,
++                        fontWeight = FontWeight.Medium,
++                        letterSpacing = 0.25.sp,
++                        color = BodyText
++                    )
++                }
+             }
+             errorMessage?.let { mensagemErro ->
+                 Text(
+                     text = mensagemErro,
++                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                     fontSize = 12.sp,
+                     lineHeight = 16.sp,
+                     color = ErrorRed
+@@ -644,7 +651,7 @@ private fun ConnectionBanner(
+                     modifier = Modifier.clickable { onRetry() }
+                 ) {
+                     Text(
+-                        text = "Tentar de novo",
++                        text = stringResource(R.string.a6_guide_retry),
+                         fontSize = 12.sp,
+                         fontWeight = FontWeight.SemiBold,
+                         lineHeight = 16.sp,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+index f563b9c..693182d 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+@@ -1,5 +1,8 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.res.stringResource
+ import android.Manifest
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+@@ -268,15 +271,16 @@ private fun SaldoGuaranas(saldo: Long?) {
+     ) {
+         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+             Text(
+-                text = "Saldo de guaranás",
++                text = stringResource(R.string.a6_balance_title),
++                modifier = Modifier.semantics { heading() },
+                 fontSize = 14.sp,
+                 color = NavyText,
+             )
+             Text(
+                 text = when (saldo) {
+-                    null -> "Saldo indisponível"
+-                    1L -> "1 guaraná"
+-                    else -> "$saldo guaranás"
++                    null -> stringResource(R.string.a6_balance_unavailable)
++                    1L -> stringResource(R.string.a6_one_guarana)
++                    else -> stringResource(R.string.a6_guaranas, saldo)
+                 },
+                 fontSize = 24.sp,
+                 fontWeight = FontWeight.SemiBold,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ChatViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ChatViewModel.kt
+index f932ca8..3632866 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ChatViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/ChatViewModel.kt
+@@ -1,5 +1,6 @@
+ package br.edu.uea.passanorte.ui.viewmodels
+ 
++import br.edu.uea.passanorte.R
+ import android.app.Application
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+@@ -12,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+-import java.io.IOException
+ 
+ /** Mensagem do chat do Guia IA. */
+ data class ChatMessage(
+@@ -57,8 +57,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
+             .onFailure { e ->
+                 _state.value = _state.value.copy(
+                     conversationLoaded = false,
+-                    errorMessage = (e as? ApiError)?.message
+-                        ?: "O Guia IA está fora do ar. Tente novamente mais tarde.",
++                    errorMessage = guideError(e),
+                 )
+             }
+     }
+@@ -70,7 +69,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
+             sendMutex.withLock {
+                 if (conversationId == null) createConversation()
+                 val id = conversationId ?: run {
+-                    _state.value = _state.value.copy(errorMessage = "Guia IA indisponível.")
++                    _state.value = _state.value.copy(errorMessage = getApplication<Application>().getString(R.string.a6_guide_unavailable))
+                     return@withLock
+                 }
+                 val now = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+@@ -80,8 +79,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
+                     errorMessage = null,
+                     messages = _state.value.messages + echoed,
+                 )
+-                try {
+-                    val reply = container.chatApi.sendMessage(id, MessageSend(trimmed))
++                apiCall { container.chatApi.sendMessage(id, MessageSend(trimmed)) }.onSuccess { reply ->
+                     val replyTime = java.time.LocalTime.now().format(
+                         java.time.format.DateTimeFormatter.ofPattern("HH:mm"),
+                     )
+@@ -90,14 +88,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
+                         messages = _state.value.messages +
+                             ChatMessage(role = "assistant", content = reply.reply, time = replyTime),
+                     )
+-                } catch (e: br.edu.uea.passanorte.data.ApiError) {
+-                    _state.value = _state.value.copy(sending = false, errorMessage = e.message)
+-                } catch (e: IOException) {
+-                    _state.value = _state.value.copy(sending = false, errorMessage = "Sem conexão com o servidor.")
+-                } catch (e: Exception) {
+-                    _state.value = _state.value.copy(sending = false, errorMessage = "Falha ao enviar mensagem.")
++                }.onFailure { error ->
++                    _state.value = _state.value.copy(sending = false, errorMessage = guideError(error))
+                 }
+             }
+         }
+     }
++
++    private fun guideError(error: Throwable): String {
++        val apiError = error as? ApiError
++        return if (apiError != null && apiError.httpStatus in 400..499) {
++            apiError.message
++        } else {
++            getApplication<Application>().getString(R.string.a6_guide_unavailable)
++        }
++    }
+ }
+diff --git a/app/src/main/res/values-en/a6_strings.xml b/app/src/main/res/values-en/a6_strings.xml
+new file mode 100644
+index 0000000..6f014f6
+--- /dev/null
++++ b/app/src/main/res/values-en/a6_strings.xml
+@@ -0,0 +1,49 @@
++<resources>
++    <string name="a6_nav_explore">Explore</string>
++    <string name="a6_nav_routes">My Routes</string>
++    <string name="a6_nav_guide">AI Guide</string>
++    <string name="a6_nav_coupons">Coupons</string>
++    <string name="a6_nav_profile">Profile</string>
++    <string name="a6_balance_title">Guaraná balance</string>
++    <string name="a6_balance_unavailable">Balance unavailable</string>
++    <string name="a6_one_guarana">1 guaraná</string>
++    <string name="a6_guaranas">%1$d guaranás</string>
++    <string name="a6_coupon_catalog">Catalog</string>
++    <string name="a6_coupon_wallet">My coupons</string>
++    <string name="a6_coupon_pending">Pending redemption</string>
++    <string name="a6_coupon_pending_explain">Redemption confirmation has not arrived yet.</string>
++    <string name="a6_coupon_resume">Resume pending redemption</string>
++    <string name="a6_coupon_check_pending">Check pending redemption</string>
++    <string name="a6_coupon_wallet_empty">You have not redeemed any coupons yet.</string>
++    <string name="a6_coupon_catalog_empty">No coupons in the catalog.</string>
++    <string name="a6_coupon_terms">Terms</string>
++    <string name="a6_coupon_confirm_hint">Confirm to deduct the cost from your balance.</string>
++    <string name="a6_coupon_confirm">Confirm redemption</string>
++    <string name="a6_coupon_back">Back</string>
++    <string name="a6_coupon_redeemed">Already redeemed</string>
++    <string name="a6_coupon_unavailable">Unavailable</string>
++    <string name="a6_coupon_sold_out">Sold out</string>
++    <string name="a6_coupon_insufficient">Insufficient balance</string>
++    <string name="a6_coupon_usable">Available to use</string>
++    <string name="a6_coupon_used">Used</string>
++    <string name="a6_coupon_close">Close</string>
++    <string name="a6_coupon_copied">Copied</string>
++    <string name="a6_coupon_copy">Copy code</string>
++    <string name="a6_coupon_qr_unavailable">QR code unavailable. Use the code below.</string>
++    <string name="a6_coupon_balance">Balance: %1$d guaranás</string>
++    <string name="a6_coupon_offer">%1$d guaranás · %2$s</string>
++    <string name="a6_coupon_quantity">%1$d available</string>
++    <string name="a6_coupon_used_date">Used on %1$s</string>
++    <string name="a6_coupon_code">Coupon code: %1$s</string>
++    <string name="a6_coupon_clipboard">Coupon code</string>
++    <string name="a6_coupon_qr">Coupon QR code</string>
++    <string name="a6_guide_unavailable">The AI Guide is currently unavailable. You can keep using the app.</string>
++    <string name="a6_checkin_refresh_location">Refresh location</string>
++    <string name="a6_checkin_reward_pending">Visit recorded. Credit pending in My Routes.</string>
++    <string name="a6_checkin_reward_confirmed">Credit confirmed. Balance: %1$d guaranás.</string>
++    <string name="a6_checkin_reward_confirmed_no_balance">Credit confirmed. Balance unavailable.</string>
++    <string name="a6_checkin_submitting">Recording visit…</string>
++    <string name="a6_checkin_confirm">Confirm visit</string>
++    <string name="a6_guide_connecting">Connecting to the AI Guide…</string>
++    <string name="a6_guide_retry">Try again</string>
++</resources>
+diff --git a/app/src/main/res/values/a6_strings.xml b/app/src/main/res/values/a6_strings.xml
+new file mode 100644
+index 0000000..e02259d
+--- /dev/null
++++ b/app/src/main/res/values/a6_strings.xml
+@@ -0,0 +1,49 @@
++<resources>
++    <string name="a6_nav_explore">Descoberta</string>
++    <string name="a6_nav_routes">Minhas Rotas</string>
++    <string name="a6_nav_guide">Guia IA</string>
++    <string name="a6_nav_coupons">Cupons</string>
++    <string name="a6_nav_profile">Perfil</string>
++    <string name="a6_balance_title">Saldo de guaranás</string>
++    <string name="a6_balance_unavailable">Saldo indisponível</string>
++    <string name="a6_one_guarana">1 guaraná</string>
++    <string name="a6_guaranas">%1$d guaranás</string>
++    <string name="a6_coupon_catalog">Catálogo</string>
++    <string name="a6_coupon_wallet">Meus Cupons</string>
++    <string name="a6_coupon_pending">Resgate pendente</string>
++    <string name="a6_coupon_pending_explain">A confirmação do resgate ainda não chegou.</string>
++    <string name="a6_coupon_resume">Retomar resgate pendente</string>
++    <string name="a6_coupon_check_pending">Consultar resgate pendente</string>
++    <string name="a6_coupon_wallet_empty">Você ainda não resgatou nenhum cupom.</string>
++    <string name="a6_coupon_catalog_empty">Nenhum cupom no catálogo.</string>
++    <string name="a6_coupon_terms">Condições</string>
++    <string name="a6_coupon_confirm_hint">Ao confirmar, o valor será debitado do seu saldo.</string>
++    <string name="a6_coupon_confirm">Confirmar resgate</string>
++    <string name="a6_coupon_back">Voltar</string>
++    <string name="a6_coupon_redeemed">Já resgatado</string>
++    <string name="a6_coupon_unavailable">Indisponível</string>
++    <string name="a6_coupon_sold_out">Esgotado</string>
++    <string name="a6_coupon_insufficient">Saldo insuficiente</string>
++    <string name="a6_coupon_usable">Disponível para uso</string>
++    <string name="a6_coupon_used">Utilizado</string>
++    <string name="a6_coupon_close">Fechar</string>
++    <string name="a6_coupon_copied">Copiado</string>
++    <string name="a6_coupon_copy">Copiar código</string>
++    <string name="a6_coupon_qr_unavailable">QR indisponível. Use o código abaixo.</string>
++    <string name="a6_coupon_balance">Saldo: %1$d guaranás</string>
++    <string name="a6_coupon_offer">%1$d guaranás · %2$s</string>
++    <string name="a6_coupon_quantity">%1$d disponíveis</string>
++    <string name="a6_coupon_used_date">Utilizado em %1$s</string>
++    <string name="a6_coupon_code">Código do cupom: %1$s</string>
++    <string name="a6_coupon_clipboard">Código do cupom</string>
++    <string name="a6_coupon_qr">QR do cupom</string>
++    <string name="a6_guide_unavailable">Guia IA indisponível no momento. Você pode continuar usando o app.</string>
++    <string name="a6_checkin_refresh_location">Atualizar localização</string>
++    <string name="a6_checkin_reward_pending">Visita registrada. Crédito pendente em Minhas Rotas.</string>
++    <string name="a6_checkin_reward_confirmed">Crédito confirmado. Saldo: %1$d guaranás.</string>
++    <string name="a6_checkin_reward_confirmed_no_balance">Crédito confirmado. Saldo indisponível.</string>
++    <string name="a6_checkin_submitting">Registrando visita…</string>
++    <string name="a6_checkin_confirm">Confirmar visita</string>
++    <string name="a6_guide_connecting">Conectando ao Guia IA…</string>
++    <string name="a6_guide_retry">Tentar novamente</string>
++</resources>

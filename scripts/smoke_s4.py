@@ -82,6 +82,12 @@ def main() -> None:
         assert sorted(result.status_code for result in results) == [200] * 19 + [201]
         assert len({result.json()["id"] for result in results}) == 1
         assert balance() == 2 * unit + 8
+        # Recover the original visit and operation after a caller loses the response.
+        retry = visit(points[1])
+        assert retry.status_code == 200 and retry.json()["already_visited"] is True
+        created = next(result.json() for result in results if result.status_code == 201)
+        assert retry.json()["operation_id"] == created["operation_id"]
+        assert balance() == 2 * unit + 8
         for route_id in routes:
             url = f"/api/v1/enrollments/{route_id}"
             assert client.get(url, headers=tourist).raise_for_status().json()["status"] == "completed"

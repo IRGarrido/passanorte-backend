@@ -1,0 +1,915 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+index ea44ab7..ce99b2b 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+@@ -5,10 +5,17 @@ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
+ import androidx.activity.enableEdgeToEdge
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.key
+ import androidx.compose.ui.platform.LocalContext
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.compose.LocalLifecycleOwner
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.lifecycle.repeatOnLifecycle
++import br.edu.uea.passanorte.ui.apiCall
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.isActive
+ import androidx.navigation.NavHostController
+ import androidx.navigation.NavType
+ import androidx.navigation.compose.NavHost
+@@ -63,6 +70,28 @@ fun PassaNorteApp() {
+     val sessionId by container.tokenStore.sessionIds.collectAsStateWithLifecycle(initialValue = "")
+     if (sessionId == "") return
+ 
++    val lifecycle = LocalLifecycleOwner.current.lifecycle
++    LaunchedEffect(sessionId, lifecycle) {
++        if (sessionId != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
++            var userId: String? = null
++            while (isActive) {
++                val account = userId ?: apiCall { container.authApi.me().id }.getOrNull()
++                if (account != null) {
++                    userId = account
++                    for (id in container.pendingRewards.ids(account)) {
++                        apiCall {
++                            val operation = container.gamificationApi.rewardOperation(id)
++                            if (operation.rewardStatus == "confirmed") {
++                                container.pendingRewards.record(account, id, operation.rewardStatus)
++                            }
++                        }
++                    }
++                }
++                delay(5_000)
++            }
++        }
++    }
++
+     key(sessionId) {
+         PassaNorteNavigation(
+             navController = rememberNavController(),
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+index 5fb8e8b..17d2e88 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+@@ -11,6 +11,8 @@ class AppContainer(context: Context) {
+ 
+     val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/') + "/"
+ 
++    internal val pendingRewards = PendingRewards(context.applicationContext)
++
+     val tokenStore: TokenStore = TokenStore(context.applicationContext)
+ 
+     internal val publicAuthApi: AuthApi by lazy {
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/Models.kt b/app/src/main/java/br/edu/uea/passanorte/data/Models.kt
+index e36321d..2f0d8db 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/Models.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/Models.kt
+@@ -149,6 +149,7 @@ data class VisitCreate(
+ 
+ @Serializable
+ data class VisitResult(
++    val occurredAt: String? = null,
+     val id: String? = null,
+     val status: String,
+     val touristSpotId: String? = null,
+@@ -176,6 +177,13 @@ data class Enrollment(
+     val balance: Long? = null,
+ )
+ 
++@Serializable
++data class RewardOperation(
++    val rewardStatus: String,
++    val operationId: String? = null,
++    val balance: Long? = null,
++)
++
+ // ---------- benefits ----------
+ 
+ @Serializable
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt b/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
+index c51a8c9..16b3072 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
+@@ -32,8 +32,7 @@ class ApiError(
+          * - app:      {"error":{"code","message","details"}}
+          * - gateway:  {"message":"Unauthorized"} (Kong sem JWT válido)
+          */
+-        fun from(e: HttpException): ApiError {
+-            val bodyText = e.response()?.errorBody()?.string()
++        fun from(e: HttpException, bodyText: String? = e.response()?.errorBody()?.string()): ApiError {
+             val parsed = parse(bodyText)
+             val code = parsed?.error?.code ?: parsed?.message?.let { "unauthorized" }
+             val message = parsed?.error?.message ?: parsed?.message
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+index 705c493..537d5f7 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+@@ -1,7 +1,6 @@
+ package br.edu.uea.passanorte.data
+ 
+ import kotlinx.serialization.Serializable
+-import retrofit2.Response
+ import retrofit2.http.Body
+ import retrofit2.http.DELETE
+ import retrofit2.http.GET
+@@ -65,6 +64,12 @@ interface CatalogApi {
+ }
+ 
+ interface GamificationApi {
++    @GET("api/v1/reward-operations/{operation_id}")
++    suspend fun rewardOperation(@Path("operation_id") operationId: String): RewardOperation
++
++    @POST("api/v1/reward-operations/{operation_id}/retry")
++    suspend fun retryReward(@Path("operation_id") operationId: String): RewardOperation
++
+     @POST("api/v1/visits")
+     suspend fun checkin(@Body body: VisitCreate): VisitResult
+ 
+@@ -77,8 +82,8 @@ interface GamificationApi {
+     @POST("api/v1/routes/{route_id}/enrollments")
+     suspend fun enroll(@Path("route_id") routeId: String): Enrollment
+ 
+-    @DELETE("api/v1/routes/{route_id}/enrollments")
+-    suspend fun withdraw(@Path("route_id") routeId: String): Response<Unit>
++    @DELETE("api/v1/enrollments/{route_id}")
++    suspend fun withdraw(@Path("route_id") routeId: String)
+ 
+     @GET("api/v1/enrollments")
+     suspend fun enrollments(): ItemList<Enrollment>
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/PendingRewards.kt b/app/src/main/java/br/edu/uea/passanorte/data/PendingRewards.kt
+new file mode 100644
+index 0000000..cf9a279
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/data/PendingRewards.kt
+@@ -0,0 +1,31 @@
++package br.edu.uea.passanorte.data
++
++import android.content.Context
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.withContext
++
++internal class PendingRewards(private val context: Context) {
++    private val changes = MutableStateFlow(0L)
++    val revision = changes.asStateFlow()
++
++    private fun prefs(userId: String) =
++        context.getSharedPreferences("pending_rewards_$userId", Context.MODE_PRIVATE)
++
++    suspend fun record(userId: String, id: String?, status: String?) {
++        if (id == null || status !in setOf("pending", "confirmed")) return
++        withContext(Dispatchers.IO + NonCancellable) {
++            val edit = prefs(userId).edit()
++            if (status == "pending") edit.putBoolean(id, true) else edit.remove(id)
++            check(edit.commit()) { "Não foi possível atualizar a operação de crédito no aparelho." }
++        }
++        changes.update { it + 1 }
++    }
++
++    suspend fun ids(userId: String): List<String> = withContext(Dispatchers.IO) {
++        prefs(userId).all.keys.sorted()
++    }
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt b/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
+index 4708579..976de07 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
+@@ -14,7 +14,15 @@ import kotlin.coroutines.resume
+ import kotlinx.coroutines.suspendCancellableCoroutine
+ import kotlinx.coroutines.withTimeoutOrNull
+ 
+-data class FixedPosition(val latitude: Double, val longitude: Double, val accuracyM: Float?)
++data class FixedPosition(
++    val latitude: Double,
++    val longitude: Double,
++    val accuracyM: Float?,
++    private val measuredAtNanos: Long,
++) {
++    fun isRecent(): Boolean =
++        SystemClock.elapsedRealtimeNanos() - measuredAtNanos in 0L..60_000_000_000L
++}
+ 
+ /** Localização única para o check-in por proximidade (backend valida haversine <= tolerance_radius_m). */
+ object GpsLocator {
+@@ -29,15 +37,14 @@ object GpsLocator {
+         return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
+     }
+ 
+-    private fun bestProvider(lm: LocationManager): String {
++    private fun bestProvider(lm: LocationManager): String? {
+         val candidates = listOf(
+             LocationManager.GPS_PROVIDER,
+             LocationManager.NETWORK_PROVIDER,
+-            LocationManager.PASSIVE_PROVIDER,
+         )
+         return candidates.firstOrNull { provider ->
+             runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)
+-        } ?: LocationManager.PASSIVE_PROVIDER
++        }
+     }
+ 
+     /** Posição atual (suspend). Null quando sem permissão ou sem provedor. */
+@@ -46,7 +53,7 @@ object GpsLocator {
+         val lm =
+             context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                 ?: return null
+-        val provider = bestProvider(lm)
++        val provider = bestProvider(lm) ?: return null
+         val current = withTimeoutOrNull(8_000) {
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                 awaitCurrentLocationR(lm, provider, ContextCompat.getMainExecutor(context))
+@@ -60,7 +67,7 @@ object GpsLocator {
+     private fun Location.toRecentPosition(): FixedPosition? {
+         val ageNanos = SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos
+         if (ageNanos !in 0L..60_000_000_000L) return null
+-        return FixedPosition(latitude, longitude, accuracy.takeIf { hasAccuracy() })
++        return FixedPosition(latitude, longitude, accuracy.takeIf { hasAccuracy() }, elapsedRealtimeNanos)
+     }
+ 
+     private suspend fun awaitCurrentLocationR(
+@@ -81,7 +88,7 @@ object GpsLocator {
+                     },
+                 )
+             } catch (e: Exception) {
+-                cont.resume(null)
++                if (cont.isActive) cont.resume(null)
+             }
+         }
+ 
+@@ -95,7 +102,7 @@ object GpsLocator {
+                 cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
+                 lm.requestSingleUpdate(provider, listener, null)
+             } catch (e: Exception) {
+-                cont.resume(null)
++                if (cont.isActive) cont.resume(null)
+             }
+         }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+index 03cfeb3..63a85c8 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+@@ -169,26 +169,27 @@ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+                     rejectedMessage = state.rejectedMessage,
+                     errorMessage = state.errorMessage,
+                 )
+-                state.enrolledRoute?.let { route ->
+-                    ProgressCard(route = route)
++                state.locationMessage?.let { Text(it, color = BodyText) }
++                state.result?.let { result ->
++                    when (result.rewardStatus) {
++                        "pending" -> Text("Visita registrada. Crédito pendente em Minhas Rotas.")
++                        "confirmed" -> Text("Crédito confirmado. Saldo: ${result.balance ?: "indisponível"}.")
++                    }
++                }
++                state.affectedRoutes.forEach { route -> ProgressCard(route) }
++                state.newCompletions.forEach { route ->
++                    TextButton(onClick = { navController.navigate(Routes.conclusao(route.routeId)) }) {
++                        Text("Rota concluída: ${route.routeName}")
++                    }
+                 }
+                 ErrorCards(
+                     rejectedMessage = state.rejectedMessage,
+                     errorMessage = state.errorMessage,
+                 )
+                 ActionButtons(
+-                    enabled = state.position != null && !state.submitting,
++                    enabled = state.position != null && !state.submitting && state.result == null,
+                     submitting = state.submitting,
+-                    onConfirmar = {
+-                        viewModel.submitCheckin { success ->
+-                            val route = state.enrolledRoute
+-                            if (success && route?.status == "completed") {
+-                                navController.navigate(Routes.conclusao(route.id))
+-                            } else if (success) {
+-                                navController.popBackStack()
+-                            }
+-                        }
+-                    },
++                    onConfirmar = viewModel::submitCheckin,
+                     canSavePoint = state.spot != null && !state.savingPoint,
+                     onSavePoint = {
+                         viewModel.savePointToRoutes {
+@@ -581,7 +582,7 @@ private fun ValidationModule(
+     rejectedMessage: String?,
+     errorMessage: String?,
+ ) {
+-    val success = result != null && inside
++    val success = result?.status == "validated"
+     Surface(
+         shape = RoundedCornerShape(32.dp),
+         color = Color.White,
+@@ -672,7 +673,7 @@ private fun ValidationModule(
+                     }
+                 }
+                 Spacer(Modifier.height(16.dp))
+-                if (success && result != null && spot != null) {
++                if (success && spot != null) {
+                     StampReveal(spot = spot, result = result)
+                 } else {
+                     StampPending(inside = inside)
+@@ -741,9 +742,9 @@ private fun StampPending(inside: Boolean) {
+             Spacer(Modifier.height(4.dp))
+             Text(
+                 text = if (inside) {
+-                    "Você está dentro do perímetro. Confirme o carimbo quando estiver no perímetro."
++                    "Você parece estar perto do ponto. Confirme para validar a visita."
+                 } else {
+-                    "Confirme o carimbo quando estiver no perímetro."
++                    "A distância é uma estimativa. O servidor valida o perímetro."
+                 },
+                 fontSize = 12.sp,
+                 lineHeight = 18.sp,
+@@ -1032,7 +1033,7 @@ private fun ProgressCard(route: Enrollment) {
+                     )
+                     Spacer(Modifier.width(4.dp))
+                     Text(
+-                        text = "Progresso da Rota",
++                        text = route.routeName,
+                         fontSize = 16.sp,
+                         fontWeight = FontWeight.Bold,
+                         lineHeight = 24.sp,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
+index 96c7079..3490aec 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
+@@ -567,7 +567,6 @@ private fun RewardCard(state: ConclusaoUiState, completed: Boolean) {
+                 }
+             }
+             Spacer(Modifier.height(12.dp))
+-            // Crédito real: os guaranás da rota já estão (ou serão) creditados no saldo.
+             Surface(
+                 shape = RoundedCornerShape(16.dp),
+                 color = FieldBlue,
+@@ -580,7 +579,7 @@ private fun RewardCard(state: ConclusaoUiState, completed: Boolean) {
+                 ) {
+                     Text(
+                         text = if (completed) {
+-                            "+${state.guaranasGained} guaranás creditados"
++                            "+${state.guaranasGained} guaranás de recompensa da rota"
+                         } else {
+                             "+${state.guaranasGained} guaranás ao concluir todos os pontos"
+                         },
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+index 5af4314..328e007 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.material3.TextButton
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+@@ -58,6 +59,10 @@ fun MinhasRotasScreen(navController: NavHostController) {
+     val state by viewModel.state.collectAsStateWithLifecycle()
+ 
+     LaunchedEffect(Unit) { viewModel.refresh() }
++    val revision by viewModel.rewardRevision.collectAsStateWithLifecycle()
++    LaunchedEffect(revision, state.loading, state.working) {
++        if (!state.loading && !state.working) viewModel.refreshForRevision(revision)
++    }
+ 
+     Column(
+         modifier = Modifier
+@@ -90,6 +95,14 @@ fun MinhasRotasScreen(navController: NavHostController) {
+                     color = BodyText
+                 )
+                 Spacer(Modifier.height(16.dp))
++                Text("Saldo: ${state.balance?.let { "$it guaranás" } ?: "indisponível"}", color = NavyText)
++                state.feedback?.let { Text(it, color = NavyText) }
++                state.pendingRewards.forEachIndexed { index, operation ->
++                    TextButton(
++                        onClick = { viewModel.retryReward(operation) },
++                        enabled = !state.working && !state.loading,
++                    ) { Text("Crédito pendente ${index + 1} · Tentar novamente") }
++                }
+                 if (state.savedPoints.isNotEmpty()) {
+                     Text("Pontos salvos", fontWeight = FontWeight.SemiBold, color = NavyText)
+                     Spacer(Modifier.height(8.dp))
+@@ -112,6 +125,15 @@ fun MinhasRotasScreen(navController: NavHostController) {
+                     }
+                     Spacer(Modifier.height(16.dp))
+                 }
++                state.errorMessage?.let { message ->
++                    Text(
++                        text = message,
++                        fontSize = 14.sp,
++                        lineHeight = 20.sp,
++                        color = CompassBrown,
++                        modifier = Modifier.padding(vertical = 8.dp)
++                    )
++                }
+                 when {
+                     state.loading && state.routes.isEmpty() -> {
+                         Row(
+@@ -124,15 +146,6 @@ fun MinhasRotasScreen(navController: NavHostController) {
+                             CircularProgressIndicator(color = GreenPrimary)
+                         }
+                     }
+-                    state.errorMessage != null -> {
+-                        Text(
+-                            text = state.errorMessage ?: "",
+-                            fontSize = 14.sp,
+-                            lineHeight = 20.sp,
+-                            color = CompassBrown,
+-                            modifier = Modifier.padding(vertical = 8.dp)
+-                        )
+-                    }
+                     state.routes.isEmpty() -> {
+                         Text(
+                             text = "Você ainda não está em nenhuma rota oficial.",
+@@ -149,7 +162,7 @@ fun MinhasRotasScreen(navController: NavHostController) {
+                                     item = item,
+                                     onClick = {
+                                         val routeId = item.route?.id ?: item.enrollment?.routeId
+-                                        val nextPoint = item.enrollment?.pending?.firstOrNull() ?: item.route?.points?.firstOrNull()
++                                        val nextPoint = item.enrollment?.pending?.firstOrNull()
+                                         if (routeId != null) {
+                                             if (item.completed) {
+                                                 navController.navigate(Routes.conclusao(routeId))
+@@ -158,12 +171,29 @@ fun MinhasRotasScreen(navController: NavHostController) {
+                                             }
+                                         }
+                                     },
+-                                    onEnroll = { id -> viewModel.enroll(id) }
++                                    actionsEnabled = !state.loading && !state.working,
++                                    onWithdraw = viewModel::withdraw,
++                                    onEnroll = viewModel::enroll,
+                                 )
+                             }
+                         }
+                     }
+                 }
++                Spacer(Modifier.height(20.dp))
++                Text("Histórico de visitas", fontWeight = FontWeight.SemiBold, color = NavyText)
++                if (state.history.isEmpty() && !state.loading && state.errorMessage == null) {
++                    Text("Nenhuma visita registrada.", color = BodyText)
++                }
++                state.history.forEach { visit ->
++                    val spotId = visit.touristSpotId
++                    if (spotId != null) {
++                        TextButton(onClick = { navController.navigate(Routes.detalhe(spotId)) }) {
++                            val name = state.spotNames[spotId] ?: "Ponto visitado"
++                            val date = visit.occurredAt?.take(10)?.split('-')?.reversed()?.joinToString("/")
++                            Text(listOfNotNull(name, date).joinToString(" · "))
++                        }
++                    }
++                }
+             }
+         }
+         PassaNorteBottomBar(currentRoute = Routes.MINHAS_ROTAS) { route ->
+@@ -211,7 +241,9 @@ private fun Header() {
+ private fun RotaCard(
+     item: RouteWithProgress,
+     onClick: () -> Unit,
+-    onEnroll: (String) -> Unit
++    onEnroll: (String) -> Unit,
++    onWithdraw: (String) -> Unit,
++    actionsEnabled: Boolean,
+ ) {
+     val enrolled = item.enrollment != null
+     val statusLabel = when {
+@@ -231,7 +263,8 @@ private fun RotaCard(
+         statusLabel = statusLabel,
+         statusColor = statusColor,
+         onOpen = onClick.takeIf { enrolled },
+-        onEnroll = item.route?.id?.takeUnless { enrolled }?.let { id -> { onEnroll(id) } },
++        onEnroll = item.route?.id?.takeIf { !enrolled && actionsEnabled }?.let { id -> { onEnroll(id) } },
++        onWithdraw = item.enrollment?.routeId?.takeIf { actionsEnabled }?.let { id -> { onWithdraw(id) } },
+     )
+ }
+ 
+@@ -244,6 +277,7 @@ private fun ProgressoRotaCard(
+     statusColor: Color,
+     onOpen: (() -> Unit)? = null,
+     onEnroll: (() -> Unit)? = null,
++    onWithdraw: (() -> Unit)? = null,
+ ) {
+     val fracao = if (totalPoints > 0) {
+         ((visitedCount ?: 0).toFloat() / totalPoints).coerceIn(0f, 1f)
+@@ -326,6 +360,9 @@ private fun ProgressoRotaCard(
+                     color = statusColor,
+                     modifier = Modifier.weight(1f)
+                 )
++                if (onWithdraw != null) {
++                    TextButton(onClick = onWithdraw) { Text("Desistir da rota") }
++                }
+                 if (onEnroll != null) {
+                     Surface(
+                         shape = RoundedCornerShape(50),
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+index ba30a54..d13f488 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+@@ -3,6 +3,7 @@ package br.edu.uea.passanorte.ui.viewmodels
+ import br.edu.uea.passanorte.data.SavedRoutePoint
+ import br.edu.uea.passanorte.data.SavedRoutePoints
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
+ import kotlinx.coroutines.withContext
+ import android.app.Application
+ import androidx.lifecycle.AndroidViewModel
+@@ -36,7 +37,9 @@ data class CheckinUiState(
+     val inside: Boolean = false,
+     val result: VisitResult? = null,
+     val rejectedMessage: String? = null,
+-    val enrolledRoute: Enrollment? = null,
++    val affectedRoutes: List<Enrollment> = emptyList(),
++    val newCompletions: List<Enrollment> = emptyList(),
++    val locationMessage: String? = null,
+ )
+ 
+ class CheckinViewModel(app: Application) : AndroidViewModel(app) {
+@@ -46,19 +49,23 @@ class CheckinViewModel(app: Application) : AndroidViewModel(app) {
+     private val _state = MutableStateFlow(CheckinUiState())
+     val state: StateFlow<CheckinUiState> = _state
+ 
++    private var locationJob: Job? = null
++
+     fun load(spotId: String) {
+         _state.value = _state.value.copy(loading = true, errorMessage = null)
+         viewModelScope.launch {
+             val spot = apiCall { container.catalogApi.spot(spotId) }
+             val enrollments = apiCall { container.gamificationApi.enrollments() }
+-            spot.getOrNull()?.let { updatePosition(it) }
+-            val inProgress = enrollments.getOrNull()?.items?.firstOrNull { it.status == "in_progress" }
++            val affected = enrollments.getOrNull()?.items.orEmpty().filter {
++                spotId in it.pending || spotId in it.visited
++            }
+             _state.value = _state.value.copy(
+                 loading = false,
+                 spot = spot.getOrNull(),
+-                enrolledRoute = inProgress,
++                affectedRoutes = affected,
+                 errorMessage = errorText(spot),
+             )
++            spot.getOrNull()?.let(::updatePosition)
+         }
+     }
+ 
+@@ -82,65 +89,61 @@ class CheckinViewModel(app: Application) : AndroidViewModel(app) {
+         }
+     }
+ 
+-    fun submitCheckin(onComplete: (Boolean) -> Unit) {
++    fun submitCheckin() {
+         val spot = _state.value.spot ?: return
+-        val pos = _state.value.position
+-        if (_state.value.submitting) return
+-        if (pos == null) {
+-            _state.value = _state.value.copy(errorMessage = "Sem posição GPS. Ative o GPS e aguarde um fix.")
++        if (_state.value.submitting || _state.value.result != null) return
++        val pos = _state.value.position ?: return
++        if (!GpsLocator.hasPrecisePermission(getApplication()) || !pos.isRecent()) {
++            updatePosition(spot)
+             return
+         }
++        val accuracy = pos.accuracyM ?: return
+         _state.value = _state.value.copy(submitting = true, rejectedMessage = null, errorMessage = null)
+         viewModelScope.launch {
+-            try {
+-                val body = container.gamificationApi.checkin(
+-                    VisitCreate(
+-                        touristSpotId = spot.id,
+-                        latitude = pos.latitude,
+-                        longitude = pos.longitude,
+-                        accuracyM = (pos.accuracyM ?: 0f).toDouble(),
+-                    ),
+-                )
+-                _state.value = _state.value.copy(
+-                    submitting = false,
+-                    result = body,
+-                    distanceM = body.distanceM ?: _state.value.distanceM,
+-                    inside = body.status.startsWith("valid"),
+-                )
+-                // Back-end autoconclui inscrições cujos pontos ficaram todos visitados.
+-                val completed = apiCall { container.gamificationApi.enrollments() }
+-                    .getOrNull()?.items?.firstOrNull { it.status == "completed" }
+-                completed?.let { _state.value = _state.value.copy(enrolledRoute = it) }
+-                onComplete(body.alreadyVisited.not())
+-            } catch (e: retrofit2.HttpException) {
+-                val rejection = parseRejection(e)
+-                _state.value = if (rejection != null) {
+-                    _state.value.copy(
+-                        submitting = false,
+-                        rejectedMessage = "Você está a ${formatDistance(rejection.distanceM)} do ponto " +
+-                            "(raio de ${rejection.toleranceM ?: spot.toleranceRadiusM} m). Chegue mais perto.",
++            val response = apiCall {
++                val userId = container.authApi.me().id
++                val prior = apiCall { container.gamificationApi.enrollments().items }
++                    .getOrNull() ?: _state.value.affectedRoutes
++                if (!GpsLocator.hasPrecisePermission(getApplication()) || !pos.isRecent()) {
++                    updatePosition(spot)
++                    return@apiCall
++                }
++                val body = try {
++                    container.gamificationApi.checkin(
++                        VisitCreate(spot.id, pos.latitude, pos.longitude, accuracy.toDouble()),
+                     )
+-                } else {
+-                    _state.value.copy(submitting = false, errorMessage = ApiError.from(e).message)
++                } catch (e: retrofit2.HttpException) {
++                    val errorBody = e.response()?.errorBody()?.string()
++                    val rejected = parseRejection(errorBody)
++                    if (rejected != null) {
++                        _state.value = _state.value.copy(
++                            distanceM = rejected.distanceM,
++                            inside = false,
++                            rejectedMessage = "Você está a ${formatDistance(rejected.distanceM)} do ponto " +
++                                "(raio aceito de ${rejected.toleranceM ?: spot.toleranceRadiusM} m).",
++                        )
++                        return@apiCall
++                    }
++                    throw ApiError.from(e, errorBody)
+                 }
+-                onComplete(false)
+-            } catch (e: java.io.IOException) {
+-                _state.value = _state.value.copy(submitting = false, errorMessage = "Sem conexão com o servidor.")
+-                onComplete(false)
++                _state.value = _state.value.copy(result = body)
++                container.pendingRewards.record(userId, body.operationId, body.rewardStatus)
++                val previous = prior.filter { it.status == "in_progress" && spot.id in it.pending }
++                    .map { it.routeId }.toSet()
++                val updated = container.gamificationApi.enrollments().items
++                _state.value = _state.value.copy(
++                    affectedRoutes = updated.filter { spot.id in it.pending || spot.id in it.visited },
++                    newCompletions = updated.filter { it.status == "completed" && it.routeId in previous },
++                )
+             }
++            _state.value = _state.value.copy(submitting = false, errorMessage = errorText(response))
+         }
+     }
+ 
+     /** Corpo de rejeição do geofence (422): {"status":"rejected","distance_m","tolerance_m"} */
+-    private fun parseRejection(e: retrofit2.HttpException): VisitResult? = try {
+-        val text = e.response()?.errorBody()?.string()
+-        if (text != null && text.contains("rejected")) {
+-            NetworkModule.json.decodeFromString(VisitResult.serializer(), text)
+-        } else {
+-            null
+-        }
+-    } catch (_: Exception) {
+-        null
++    private fun parseRejection(body: String?): VisitResult? = body?.let {
++        runCatching { NetworkModule.json.decodeFromString(VisitResult.serializer(), it) }
++            .getOrNull()?.takeIf { result -> result.status == "rejected" }
+     }
+ 
+     private fun errorText(result: Result<*>): String? =
+@@ -151,27 +154,38 @@ class CheckinViewModel(app: Application) : AndroidViewModel(app) {
+     }
+ 
+     private fun updatePosition(spot: TouristSpotDetail) {
+-        _state.value = _state.value.copy(position = null, distanceM = null, inside = false, errorMessage = null)
+-        if (!GpsLocator.hasPrecisePermission(getApplication())) {
++        locationJob?.cancel()
++        val app = getApplication<Application>()
++        _state.value = _state.value.copy(position = null, distanceM = null, inside = false, locationMessage = null)
++        if (!GpsLocator.hasPrecisePermission(app)) {
+             _state.value = _state.value.copy(
+-                errorMessage = "Ative a localização precisa do PassaNorte nas permissões para marcar presença."
++                locationMessage = if (GpsLocator.hasPermission(app))
++                    "A localização aproximada não é suficiente. Ative a localização precisa."
++                else "Permissão de localização negada. Autorize para marcar presença.",
+             )
+             return
+         }
+-        viewModelScope.launch {
+-            val pos = GpsLocator.current(getApplication())
+-            if (pos == null) {
+-                _state.value = _state.value.copy(errorMessage = "Não foi possível obter uma localização recente. Atualize a localização.")
+-            } else {
+-                val distance = haversine(
+-                    lat1 = pos.latitude, lon1 = pos.longitude,
+-                    lat2 = spot.latitude, lon2 = spot.longitude,
++        _state.value = _state.value.copy(locationMessage = "Buscando localização recente…")
++        locationJob = viewModelScope.launch {
++            val pos = GpsLocator.current(app)
++            val accuracy = pos?.accuracyM
++            when {
++                pos == null -> _state.value = _state.value.copy(
++                    locationMessage = "GPS indisponível. Ative a localização e tente atualizar.",
+                 )
+-                _state.value = _state.value.copy(
+-                    position = pos,
+-                    distanceM = distance,
+-                    inside = distance <= spot.toleranceRadiusM,
++                accuracy == null || !accuracy.isFinite() || accuracy <= 0f ||
++                    accuracy > spot.toleranceRadiusM -> _state.value = _state.value.copy(
++                    locationMessage = "Localização sem precisão suficiente. Tente em um local aberto.",
+                 )
++                else -> {
++                    val distance = haversine(pos.latitude, pos.longitude, spot.latitude, spot.longitude)
++                    _state.value = _state.value.copy(
++                        position = pos,
++                        distanceM = distance,
++                        inside = distance <= spot.toleranceRadiusM,
++                        locationMessage = null,
++                    )
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
+index 3343c08..d35fcb2 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/RoutesViewModel.kt
+@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
+ import br.edu.uea.passanorte.PassaNorteApplication
+ import br.edu.uea.passanorte.data.Enrollment
+ import br.edu.uea.passanorte.data.RouteOut
++import br.edu.uea.passanorte.data.VisitResult
+ import br.edu.uea.passanorte.ui.ApiError
+ import br.edu.uea.passanorte.ui.apiCall
+ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -22,15 +23,11 @@ data class RouteWithProgress(
+     val enrollment: Enrollment?,
+ ) {
+     val totalPoints: Int
+-        get() = route?.points?.size ?: (enrollment?.visited?.size ?: 0) + (enrollment?.pending?.size ?: 0)
++        get() = enrollment?.let { it.visited.size + it.pending.size } ?: route?.points?.size ?: 0
+     val visitedCount: Int
+-        get() = route?.let { route ->
+-            enrollment?.visited?.count { visited -> visited in route.points } ?: 0
+-        } ?: (enrollment?.visited?.size ?: 0)
+-    val isEnrolled: Boolean
+-        get() = enrollment != null && enrollment.status == "in_progress"
++        get() = enrollment?.visited?.size ?: 0
+     val completed: Boolean
+-        get() = enrollment?.status == "completed" || (totalPoints > 0 && visitedCount >= totalPoints && isEnrolled)
++        get() = enrollment?.status == "completed"
+ }
+ 
+ data class RoutesUiState(
+@@ -39,31 +36,44 @@ data class RoutesUiState(
+     val routes: List<RouteWithProgress> = emptyList(),
+     val savedPoints: List<SavedRoutePoint> = emptyList(),
+     val validatedSpotIds: Set<String>? = null,
+-    val balance: Long = 0,
++    val balance: Long? = null,
++    val history: List<VisitResult> = emptyList(),
++    val spotNames: Map<String, String> = emptyMap(),
++    val pendingRewards: List<String> = emptyList(),
++    val working: Boolean = false,
++    val feedback: String? = null,
+ )
+ 
+ class RoutesViewModel(app: Application) : AndroidViewModel(app) {
+ 
+     private val container = (app as PassaNorteApplication).container
+ 
++    val rewardRevision = container.pendingRewards.revision
++
+     private val _state = MutableStateFlow(RoutesUiState())
+     val state: StateFlow<RoutesUiState> = _state
+ 
++    private var loadedRevision: Long? = null
++
++    fun refreshForRevision(revision: Long) {
++        if (loadedRevision != revision) refresh()
++    }
++
+     fun refresh() {
+         if (_state.value.loading) return
++        loadedRevision = rewardRevision.value
+         _state.value = _state.value.copy(loading = true, errorMessage = null)
+         viewModelScope.launch {
+-            val savedPoints = apiCall {
+-                val userId = container.authApi.me().id
++            val account = apiCall { container.authApi.me().id }
++            val savedPoints = account.map { userId ->
+                 withContext(Dispatchers.IO) { SavedRoutePoints(getApplication()).list(userId) }
+             }
+-            val validated = if (savedPoints.getOrNull().orEmpty().isNotEmpty()) {
+-                apiCall { container.gamificationApi.visits() }.getOrNull()?.items
+-                    ?.filter { it.status == "validated" }
+-                    ?.mapNotNull { it.touristSpotId }
+-                    ?.toSet()
+-            } else {
+-                emptySet()
++            val pending = account.getOrNull()?.let { container.pendingRewards.ids(it) }.orEmpty()
++            val visits = apiCall { container.gamificationApi.visits().items }
++            val history = visits.getOrNull().orEmpty()
++            val names = if (history.isEmpty()) emptyMap() else {
++                apiCall { container.catalogApi.spots().items.associate { it.id to it.name } }
++                    .getOrNull().orEmpty()
+             }
+             val routesR = apiCall { container.catalogApi.routes() }
+             val enrollmentsR = apiCall { container.gamificationApi.enrollments() }
+@@ -77,22 +87,49 @@ class RoutesViewModel(app: Application) : AndroidViewModel(app) {
+                     .map { RouteWithProgress(null, it) }
+             _state.value = _state.value.copy(
+                 loading = false,
+-                routes = merged,
++                routes = if (enrollmentsR.isSuccess) merged else _state.value.routes,
+                 savedPoints = savedPoints.getOrNull().orEmpty(),
+-                validatedSpotIds = validated,
++                validatedSpotIds = visits.getOrNull()?.mapNotNull { it.touristSpotId }?.toSet(),
++                history = visits.getOrNull() ?: _state.value.history,
++                spotNames = names,
++                pendingRewards = pending,
+                 balance = balanceR.getOrNull()?.balance ?: _state.value.balance,
+-                errorMessage = errorText(savedPoints) ?: errorText(routesR) ?: errorText(enrollmentsR),
++                errorMessage = errorText(savedPoints) ?: errorText(routesR) ?: errorText(enrollmentsR) ?: errorText(visits) ?: errorText(balanceR),
+             )
+         }
+     }
+ 
+-    fun enroll(routeId: String) {
++    fun enroll(routeId: String) = mutate { userId ->
++        val enrollment = container.gamificationApi.enroll(routeId)
++        container.pendingRewards.record(userId, enrollment.operationId, enrollment.rewardStatus)
++        when {
++            enrollment.rewardStatus == "pending" -> "Rota concluída. Crédito pendente."
++            enrollment.status == "completed" -> "Rota concluída com as visitas já registradas."
++            else -> "Inscrição realizada."
++        }
++    }
++
++    fun withdraw(routeId: String) = mutate {
++        container.gamificationApi.withdraw(routeId)
++        "Inscrição encerrada. Suas visitas seguem no histórico."
++    }
++
++    fun retryReward(operationId: String) = mutate { userId ->
++        val operation = container.gamificationApi.retryReward(operationId)
++        container.pendingRewards.record(userId, operationId, operation.rewardStatus)
++        if (operation.rewardStatus == "confirmed") "Crédito confirmado." else "Crédito ainda pendente."
++    }
++
++    private fun mutate(action: suspend (String) -> String) {
++        if (_state.value.loading || _state.value.working) return
++        _state.value = _state.value.copy(working = true, feedback = null, errorMessage = null)
+         viewModelScope.launch {
+-            apiCall { container.gamificationApi.enroll(routeId) }
+-                .onSuccess { refresh() }
+-                .onFailure { e ->
+-                    _state.value = _state.value.copy(errorMessage = (e as? ApiError)?.message)
+-                }
++            val result = apiCall { action(container.authApi.me().id) }
++            _state.value = _state.value.copy(
++                working = false,
++                feedback = result.getOrNull() ?: errorText(result),
++            )
++            refresh()
+         }
+     }
+ 
+diff --git a/app/src/test/java/br/edu/uea/passanorte/Android3ContractTest.kt b/app/src/test/java/br/edu/uea/passanorte/Android3ContractTest.kt
+new file mode 100644
+index 0000000..fd6f7e8
+--- /dev/null
++++ b/app/src/test/java/br/edu/uea/passanorte/Android3ContractTest.kt
+@@ -0,0 +1,45 @@
++package br.edu.uea.passanorte
++
++import br.edu.uea.passanorte.data.Enrollment
++import br.edu.uea.passanorte.data.NetworkModule
++import br.edu.uea.passanorte.data.RewardOperation
++import br.edu.uea.passanorte.data.VisitResult
++import br.edu.uea.passanorte.ui.viewmodels.RouteWithProgress
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++class Android3ContractTest {
++    @Test
++    fun acceptedVisitCanHavePendingCredit() {
++        val response = NetworkModule.json.decodeFromString<VisitResult>(
++            """{"status":"validated","tourist_spot_id":"spot","reward_status":"pending","operation_id":"credit","balance":null}""",
++        )
++        assertEquals("validated", response.status)
++        assertEquals("pending", response.rewardStatus)
++        assertEquals("credit", response.operationId)
++        assertNull(response.balance)
++    }
++
++    @Test
++    fun confirmedOperationCarriesLedgerBalance() {
++        val response = NetworkModule.json.decodeFromString<RewardOperation>(
++            """{"reward_status":"confirmed","operation_id":"credit","balance":5}""",
++        )
++        assertEquals("confirmed", response.rewardStatus)
++        assertEquals(5L, response.balance)
++    }
++
++    @Test
++    fun fullProgressDoesNotReplaceServerCompletionState() {
++        val enrollment = Enrollment(
++            id = "enrollment", routeId = "route", routeName = "Tour", status = "in_progress",
++            visited = listOf("spot"), percent = 100.0,
++        )
++        val progress = RouteWithProgress(null, enrollment)
++        assertEquals(1, progress.totalPoints)
++        assertEquals(1, progress.visitedCount)
++        assertFalse(progress.completed)
++    }
++}

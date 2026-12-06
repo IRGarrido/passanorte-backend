@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,7 @@ router = APIRouter(tags=["enrollments"])
 require_tourist = require_role("tourist")
 Lookup = Callable[[str], RouteSnapshot | None]
 Gateway = Callable[[SignedRewards, bool], RewardReceipt]
+ROUTE_ID = Path(description="ID da rota no catálogo. Não use o ID da inscrição.")
 
 
 def _enrollment(db: Session, user_id: str, route_id: str) -> RouteEnrollment | None:
@@ -75,7 +76,9 @@ def enroll(
 
 @router.delete("/routes/{route_id}/enrollments", status_code=204)
 @router.delete("/enrollments/{route_id}", status_code=204)
-def withdraw(route_id: str, claims: dict = Depends(require_tourist), db: Session = Depends(get_db)) -> None:
+def withdraw(
+    route_id: str = ROUTE_ID, claims: dict = Depends(require_tourist), db: Session = Depends(get_db),
+) -> None:
     lock(db, "tourist", claims["sub"])
     enrollment = _enrollment(db, claims["sub"], route_id)
     if enrollment is None:
@@ -104,7 +107,7 @@ def list_enrollments(
 
 @router.get("/enrollments/{route_id}")
 def get_enrollment(
-    route_id: str, claims: dict = Depends(require_tourist), lookup: Lookup = Depends(get_route_lookup),
+    route_id: str = ROUTE_ID, claims: dict = Depends(require_tourist), lookup: Lookup = Depends(get_route_lookup),
     db: Session = Depends(get_db),
 ) -> dict:
     enrollment = _enrollment(db, claims["sub"], route_id)

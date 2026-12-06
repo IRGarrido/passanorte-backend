@@ -1,0 +1,234 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+@@ -26,8 +26,6 @@
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+-import androidx.compose.material.icons.rounded.Accessibility
+-import androidx.compose.material.icons.rounded.Air
+ import androidx.compose.material.icons.rounded.Approval
+ import androidx.compose.material.icons.rounded.Event
+ import androidx.compose.material.icons.rounded.Favorite
+@@ -113,10 +111,17 @@
+     else -> "Ingresso: " + String.format(Locale("pt", "BR"), "R$ %,.2f", valor)
+ }
+ 
+-private fun janelaTexto(j: ScheduleWindow): String = when {
+-    j.allDay -> "Aberto 24h"
+-    j.opensAt != null && j.closesAt != null -> "${j.opensAt} às ${j.closesAt}"
+-    else -> "Fechado"
++internal fun spotStatusLabel(status: String): String = when (status) {
++    "open" -> "Aberto"
++    "temporarily_closed" -> "Fechado temporariamente"
++    "permanently_closed" -> "Fechado permanentemente"
++    else -> "Status não informado"
++}
++
++private fun janelaTexto(janela: ScheduleWindow): String = when {
++    janela.allDay -> "Aberto 24 h"
++    janela.opensAt != null && janela.closesAt != null -> "${janela.opensAt} às ${janela.closesAt}"
++    else -> "Horário não informado"
+ }
+ 
+ @Composable
+@@ -194,7 +199,9 @@
+                         onBack = { navController.popBackStack() }
+                     )
+                     TitleBlock(spot)
+-                    CheckinCard { navController.navigate(Routes.checkin(spot.id)) }
++                    if (spot.status == "open") {
++                        CheckinCard { navController.navigate(Routes.checkin(spot.id)) }
++                    }
+                     HorariosCard(spot)
+                     ComoChegarSection(spot.latitude, spot.longitude, spot.mapsUrl)
+                     HistoriaSection(spot.description)
+@@ -480,7 +487,8 @@
+ 
+ @Composable
+ private fun HorariosCard(spot: TouristSpotDetail) {
+-    val aberto = spot.status == "open"
++    val statusColor = if (spot.status == "open") GreenPrimary else BodyText
++    val byDay = spot.schedule.groupBy { it.dayOfWeek }
+     Surface(
+         shape = RoundedCornerShape(32.dp),
+         color = Color.White,
+@@ -493,120 +501,59 @@
+             modifier = Modifier.padding(16.dp),
+             verticalArrangement = Arrangement.spacedBy(8.dp)
+         ) {
+-            Row(
+-                modifier = Modifier.fillMaxWidth(),
+-                horizontalArrangement = Arrangement.SpaceBetween,
+-                verticalAlignment = Alignment.CenterVertically
+-            ) {
+-                Row(verticalAlignment = Alignment.CenterVertically) {
+-                    Box(Modifier.size(12.dp)) {
+-                        Box(
+-                            Modifier
+-                                .fillMaxSize()
+-                                .clip(CircleShape)
+-                                .background(
+-                                    (if (aberto) GreenPrimary else MutedText).copy(alpha = 0.25f)
++            Text(
++                text = spotStatusLabel(spot.status),
++                fontSize = 16.sp,
++                fontWeight = FontWeight.Bold,
++                color = statusColor,
++            )
++            Text(
++                text = "Horários de funcionamento",
++                fontSize = 16.sp,
++                fontWeight = FontWeight.SemiBold,
++                color = NavyText,
++            )
++            if (byDay.isEmpty()) {
++                Text("Horários não informados.", color = BodyText)
++            } else {
++                Text("Fuso: ${spot.timezone}", fontSize = 12.sp, color = BodyText)
++                Surface(shape = RoundedCornerShape(16.dp), color = FieldBlue) {
++                    Column(
++                        modifier = Modifier.fillMaxWidth().padding(12.dp),
++                        verticalArrangement = Arrangement.spacedBy(8.dp),
++                    ) {
++                        for (day in (1..6).toList() + 0) {
++                            val windows = byDay[day].orEmpty().sortedBy { it.opensAt }
++                            Row(
++                                modifier = Modifier.fillMaxWidth(),
++                                horizontalArrangement = Arrangement.spacedBy(8.dp),
++                            ) {
++                                Text(
++                                    DIAS_SEMANA[day],
++                                    modifier = Modifier.weight(1f),
++                                    fontSize = 14.sp,
++                                    color = NavyText,
+                                 )
+-                        )
+-                        Box(
+-                            Modifier
+-                                .size(8.dp)
+-                                .align(Alignment.Center)
+-                                .clip(CircleShape)
+-                                .background(if (aberto) GreenPrimary else MutedText)
+-                        )
+-                    }
+-                    Spacer(Modifier.width(8.dp))
+-                    Text(
+-                        text = if (aberto) "Aberto agora" else "Fechado",
+-                        fontSize = 16.sp,
+-                        fontWeight = FontWeight.Bold,
+-                        lineHeight = 24.sp,
+-                        letterSpacing = 0.15.sp,
+-                        color = if (aberto) GreenPrimary else MutedText
+-                    )
+-                }
+-            }
+-            if (spot.schedule.isNotEmpty()) {
+-                Surface(
+-                    shape = RoundedCornerShape(16.dp),
+-                    color = FieldBlue
+-                ) {
+-                    Column(
+-                        modifier = Modifier
+-                            .fillMaxWidth()
+-                            .padding(12.dp)
+-                    ) {
+-                        spot.schedule
+-                            .sortedBy { it.dayOfWeek % 7 }
+-                            .forEach { janela ->
+-                                Row(
+-                                    modifier = Modifier.fillMaxWidth(),
+-                                    horizontalArrangement = Arrangement.SpaceBetween,
+-                                    verticalAlignment = Alignment.CenterVertically
++                                Column(
++                                    modifier = Modifier.weight(1f),
++                                    horizontalAlignment = Alignment.End,
+                                 ) {
+-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+-                                        Icon(
+-                                            Icons.Rounded.Schedule,
+-                                            contentDescription = null,
+-                                            tint = NavyText,
+-                                            modifier = Modifier.size(16.dp)
+-                                        )
+-                                        Spacer(Modifier.width(8.dp))
+-                                        Text(
+-                                            text = DIAS_SEMANA.getOrNull(
+-                                                janela.dayOfWeek % 7
+-                                            ) ?: "",
+-                                            fontSize = 14.sp,
+-                                            fontWeight = FontWeight.Medium,
+-                                            lineHeight = 20.sp,
+-                                            letterSpacing = 0.5.sp,
+-                                            color = NavyText
+-                                        )
++                                    if (windows.isEmpty()) {
++                                        Text("Sem horário cadastrado", fontSize = 14.sp, color = BodyText)
++                                    } else {
++                                        windows.forEach { window ->
++                                            Text(janelaTexto(window), fontSize = 14.sp, color = BlueLink)
++                                        }
+                                     }
+-                                    Text(
+-                                        text = janelaTexto(janela),
+-                                        fontSize = 14.sp,
+-                                        fontWeight = FontWeight.Bold,
+-                                        lineHeight = 20.sp,
+-                                        letterSpacing = 0.5.sp,
+-                                        color = BlueLink
+-                                    )
+                                 }
+                             }
++                        }
+                     }
+                 }
+-            }
+-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                FeatureChip(icon = { Icon(Icons.Rounded.Accessibility, null, tint = BodyText, modifier = Modifier.size(16.dp)) }, label = "Acessibilidade\nTotal", modifier = Modifier.weight(1f))
+-                FeatureChip(icon = { Icon(Icons.Rounded.Air, null, tint = BodyText, modifier = Modifier.size(16.dp)) }, label = "Climatizado", modifier = Modifier.weight(1f))
+-                FeatureChip(icon = { Icon(Icons.Rounded.HistoryEdu, null, tint = BodyText, modifier = Modifier.size(16.dp)) }, label = "Sem Flash", modifier = Modifier.weight(1f))
+-            }
+-        }
+-    }
+-}
+-
+-@Composable
+-private fun FeatureChip(icon: @Composable () -> Unit, label: String, modifier: Modifier = Modifier) {
+-    Surface(
+-        shape = RoundedCornerShape(16.dp),
+-        color = FieldBlue,
+-        modifier = modifier
+-    ) {
+-        Column(
+-            horizontalAlignment = Alignment.CenterHorizontally,
+-            modifier = Modifier.padding(vertical = 8.dp)
+-        ) {
+-            icon()
+-            Spacer(Modifier.height(3.dp))
+-            Text(
+-                text = label,
+-                fontSize = 11.sp,
+-                lineHeight = 13.75.sp,
+-                letterSpacing = 0.5.sp,
+-                color = BodyText,
+-                textAlign = TextAlign.Center
+-            )
++                if (spot.status != "open") {
++                    Text("A condição de fechamento prevalece sobre a agenda cadastrada.", fontSize = 12.sp, color = BodyText)
++                }
++            }
+         }
+     }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+@@ -204,7 +204,7 @@
+     nota = "",
+     avaliacoes = "",
+     nome = name,
+-    status = if (status == "open") "Aberto agora" else "Temporariamente fechado",
++    status = spotStatusLabel(status),
+     statusBg = if (status == "open") Mint.copy(alpha = 0.3f) else Color(0xFFFFDAD6),
+     statusDot = if (status == "open") GreenPrimary else Color(0xFFBA1A1A),
+     statusText = if (status == "open") GreenPrimary else Color(0xFF93000A),

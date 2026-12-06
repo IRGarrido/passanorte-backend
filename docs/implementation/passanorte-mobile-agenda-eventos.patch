@@ -1,0 +1,377 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+@@ -16,6 +16,7 @@
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.heightIn
+ import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+@@ -44,6 +45,7 @@
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+@@ -58,8 +60,6 @@
+ import androidx.compose.ui.draw.drawBehind
+ import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.graphics.Brush
+-import androidx.compose.ui.graphics.ColorFilter
+-import androidx.compose.ui.graphics.ColorMatrix
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.layout.ContentScale
+@@ -246,7 +246,7 @@
+                 filtroSelecionado = it
+                 viewModel.onSelectCategory(categoryIds.getOrNull(it))
+             }
+-            EventCard(state.events.firstOrNull())
++            EventAgenda(state.events) { navController.navigate(Routes.detalhe(it)) }
+             SectionHeader()
+             TextButton(onClick = { requestLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) {
+                 Text("Usar minha localização")
+@@ -620,155 +620,88 @@
+ }
+ 
+ @Composable
+-private fun EventCard(evento: EventOut?) {
++private fun EventAgenda(events: List<EventOut>, onOpenSpot: (String) -> Unit) {
++    if (events.isEmpty()) {
++        Text("Nenhum evento programado.", modifier = Modifier.padding(horizontal = 16.dp))
++        return
++    }
++
++    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
++    var detailsId by rememberSaveable { mutableStateOf<String?>(null) }
++    val index = events.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
++    val selected = events[index]
++
++    EventCard(selected) { detailsId = selected.id }
++    if (events.size > 1) {
++        Row(
++            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
++            horizontalArrangement = Arrangement.SpaceBetween,
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            TextButton(onClick = { selectedId = events[index - 1].id }, enabled = index > 0) {
++                Text("Anterior")
++            }
++            Text("Evento ${index + 1} de ${events.size}")
++            TextButton(onClick = { selectedId = events[index + 1].id }, enabled = index < events.lastIndex) {
++                Text("Próximo")
++            }
++        }
++    }
++
++    events.firstOrNull { it.id == detailsId }?.let { event ->
++        AlertDialog(
++            onDismissRequest = { detailsId = null },
++            text = {
++                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
++                    EventoDetalheCard(event)
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = { detailsId = null }) { Text("Fechar") }
++            },
++            dismissButton = {
++                event.touristSpotId?.let { spotId ->
++                    TextButton(onClick = {
++                        detailsId = null
++                        onOpenSpot(spotId)
++                    }) { Text("Ver local") }
++                }
++            },
++        )
++    }
++}
++
++@Composable
++private fun EventCard(evento: EventOut, onOpen: () -> Unit) {
+     Box(
+         modifier = Modifier
+             .fillMaxWidth()
+             .padding(horizontal = 16.dp)
+             .padding(top = 8.dp)
+-            .height(240.dp)
++            .heightIn(min = 176.dp)
+             .clip(RoundedCornerShape(32.dp))
+             .background(NightOverlay)
+-            .clickable { }
+     ) {
+-        // Image blended over the navy base (Figma: mix-blend luminosity, opacity 40%)
+         Image(
+             painter = painterResource(R.drawable.evento_festival),
+-            contentDescription = evento?.title ?: "Eventos",
++            contentDescription = null,
+             contentScale = ContentScale.Crop,
+-            alpha = 0.4f,
+-            colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
+-            modifier = Modifier.fillMaxSize()
+-        )
+-        Box(
+-            modifier = Modifier
+-                .fillMaxSize()
+-                .background(
+-                    Brush.verticalGradient(
+-                        0f to Color.Transparent,
+-                        0.5f to NightOverlay.copy(alpha = 0.85f),
+-                        1f to NightOverlay
+-                    )
+-                )
++            alpha = 0.2f,
++            modifier = Modifier.matchParentSize(),
+         )
+         Column(
+-            modifier = Modifier
+-                .fillMaxSize()
+-                .padding(16.dp),
+-            verticalArrangement = Arrangement.SpaceBetween
++            modifier = Modifier.fillMaxWidth().padding(16.dp),
++            verticalArrangement = Arrangement.spacedBy(8.dp),
+         ) {
+-            Row(
+-                modifier = Modifier.fillMaxWidth(),
+-                horizontalArrangement = Arrangement.SpaceBetween
+-            ) {
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = CompassBrown,
+-                    shadowElevation = 1.dp
+-                ) {
+-                    Row(
+-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+-                    ) {
+-                        Box(
+-                            Modifier
+-                                .size(8.dp)
+-                                .clip(CircleShape)
+-                                .background(AppBackground)
+-                        )
+-                        Text(
+-                            text = evento?.let { "PRÓXIMO EVENTO • ${formatEventDay(it)}" } ?: "EVENTOS",
+-                            fontSize = 11.sp,
+-                            fontWeight = FontWeight.Bold,
+-                            letterSpacing = 0.55.sp,
+-                            color = Color.White
+-                        )
+-                    }
+-                }
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = Color(0x66663500)
+-                ) {
+-                    Text(
+-                        text = "Largo de São Sebastião",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        letterSpacing = 0.5.sp,
+-                        color = Color(0xFFFFDCC3),
+-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+-                    )
+-                }
+-            }
+-            Column {
+-                Text(
+-                    text = evento?.title ?: "Nenhum evento programado ainda",
+-                    fontSize = 22.sp,
+-                    fontWeight = FontWeight.Bold,
+-                    lineHeight = 28.sp,
+-                    letterSpacing = (-0.55).sp,
+-                    color = AppBackground
+-                )
+-                Text(
+-                    text = evento?.description ?: "Acompanhe a agenda cultural da cidade aqui.",
+-                    fontSize = 14.sp,
+-                    lineHeight = 20.sp,
+-                    letterSpacing = 0.25.sp,
+-                    color = Color(0xFFD3E4FE)
+-                )
+-                Spacer(Modifier.height(16.dp))
+-                Row(
+-                    modifier = Modifier.fillMaxWidth(),
+-                    horizontalArrangement = Arrangement.SpaceBetween,
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Row(
+-                        verticalAlignment = Alignment.CenterVertically,
+-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+-                    ) {
+-                        Icon(
+-                            Icons.Rounded.Approval,
+-                            contentDescription = null,
+-                            tint = Mint,
+-                            modifier = Modifier.size(13.dp)
+-                        )
+-                        Text(
+-                            text = "+1 Carimbo Edição Especial",
+-                            fontSize = 11.sp,
+-                            fontWeight = FontWeight.Medium,
+-                            letterSpacing = 0.5.sp,
+-                            color = Mint
+-                        )
+-                    }
+-                    Surface(
+-                        shape = RoundedCornerShape(50),
+-                        color = EventGreen,
+-                        shadowElevation = 1.dp,
+-                        modifier = Modifier.clickable { }
+-                    ) {
+-                        Row(
+-                            modifier = Modifier
+-                                .height(36.dp)
+-                                .padding(horizontal = 16.dp),
+-                            verticalAlignment = Alignment.CenterVertically,
+-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+-                        ) {
+-                            Text(
+-                                text = "Ver Evento",
+-                                fontSize = 12.sp,
+-                                fontWeight = FontWeight.Medium,
+-                                letterSpacing = 0.5.sp,
+-                                color = Color.White
+-                            )
+-                            Icon(
+-                                Icons.Rounded.ArrowForward,
+-                                contentDescription = null,
+-                                tint = Color.White,
+-                                modifier = Modifier.size(11.dp)
+-                            )
+-                        }
+-                    }
+-                }
++            Text(formatEventDay(evento), color = Color.White, fontSize = 12.sp)
++            Text(
++                text = evento.title ?: "Evento",
++                color = Color.White,
++                fontSize = 22.sp,
++                fontWeight = FontWeight.Bold,
++            )
++            TextButton(onClick = onOpen) {
++                Text("Ver evento", color = Color.White)
+             }
+         }
+     }
+@@ -1152,8 +1085,9 @@
+ }
+ private fun formatEventDay(evento: EventOut): String = try {
+     val startsAt = evento.startsAt ?: evento.occursAt ?: return "AGENDADO"
+-    val parsed = java.time.OffsetDateTime.parse(startsAt)
+-    val now = java.time.LocalDate.now(java.time.ZoneId.of("America/Manaus"))
++    val zone = java.time.ZoneId.of("America/Manaus")
++    val parsed = java.time.OffsetDateTime.parse(startsAt).atZoneSameInstant(zone)
++    val now = java.time.LocalDate.now(zone)
+     val day = parsed.toLocalDate()
+     if (day == now) {
+         "HOJE • %02dH".format(parsed.toLocalTime().hour)
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+@@ -77,7 +77,8 @@
+ import br.edu.uea.passanorte.ui.theme.NavyText
+ import br.edu.uea.passanorte.ui.viewmodels.SpotDetailViewModel
+ import coil.compose.AsyncImage
+-import java.time.LocalDateTime
++import java.time.OffsetDateTime
++import java.time.ZoneId
+ import java.time.format.DateTimeFormatter
+ import java.util.Locale
+ 
+@@ -95,19 +96,17 @@
+ 
+ private val HERO_FALLBACK = R.drawable.detalhe_hero
+ 
+-private fun formatarData(iso: String?): String? {
+-    if (iso.isNullOrEmpty()) return null
+-    val clean = iso.removeSuffix("Z").substringBefore('.')
+-    return try {
+-        LocalDateTime.parse(clean)
+-            .format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))
+-    } catch (e: Exception) {
+-        null
+-    }
++private fun formatarData(iso: String?, timezone: String): String? {
++    val value = iso ?: return null
++    return runCatching {
++        OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.of(timezone))
++            .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
++    }.getOrNull()
+ }
+ 
+ private fun formatarPreco(valor: Double?): String = when {
+-    valor == null || valor <= 0.0 -> "Entrada gratuita"
++    valor == null -> "Preço não informado"
++    valor == 0.0 -> "Entrada gratuita"
+     else -> "Ingresso: " + String.format(Locale("pt", "BR"), "R$ %,.2f", valor)
+ }
+ 
+@@ -205,7 +204,7 @@
+                     HorariosCard(spot)
+                     ComoChegarSection(spot.latitude, spot.longitude, spot.mapsUrl)
+                     HistoriaSection(spot.description)
+-                    EventosSection(spot.events)
++                    EventosSection(spot.events, spot.timezone)
+                     Spacer(Modifier.height(16.dp))
+                 }
+                 PassaNorteBottomBar(currentRoute = Routes.DETALHE) { route ->
+@@ -631,7 +630,7 @@
+ }
+ 
+ @Composable
+-private fun EventosSection(eventos: List<EventOut>) {
++private fun EventosSection(eventos: List<EventOut>, timezone: String) {
+     Column(
+         modifier = Modifier
+             .fillMaxWidth()
+@@ -669,15 +668,16 @@
+                 color = BodyText
+             )
+         } else {
+-            eventos.forEach { evento -> EventoDetalheCard(evento) }
+-        }
+-    }
+-}
+-
+-@Composable
+-private fun EventoDetalheCard(evento: EventOut) {
+-    val quando = formatarData(evento.startsAt ?: evento.occursAt)
+-    val gratuito = evento.ticketPrice == null || evento.ticketPrice <= 0.0
++            eventos.forEach { evento -> EventoDetalheCard(evento, timezone) }
++        }
++    }
++}
++
++@Composable
++internal fun EventoDetalheCard(evento: EventOut, timezone: String = "America/Manaus") {
++    val quando = formatarData(evento.startsAt ?: evento.occursAt, timezone)
++    val fim = formatarData(evento.endsAt, timezone)
++    val gratuito = evento.ticketPrice == 0.0
+     Surface(
+         shape = RoundedCornerShape(32.dp),
+         color = Color.White,
+@@ -710,7 +710,7 @@
+                             )
+                             Spacer(Modifier.width(4.dp))
+                             Text(
+-                                text = quando,
++                                text = "Início: $quando",
+                                 fontSize = 12.sp,
+                                 lineHeight = 16.sp,
+                                 color = BodyText
+@@ -732,6 +732,9 @@
+                     )
+                 }
+             }
++            if (fim != null) {
++                Text("Término: $fim", fontSize = 12.sp, color = BodyText)
++            }
+             Text(
+                 text = evento.description,
+                 fontSize = 11.sp,

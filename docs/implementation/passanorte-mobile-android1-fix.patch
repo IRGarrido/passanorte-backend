@@ -1,0 +1,10 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+@@ -127,5 +127,5 @@
+     fun refreshSession() {
+         viewModelScope.launch {
+-            apiCall { container.authApi.me() }.onSuccess { container.tokenStore.saveUser(it) }
++            apiCall { container.authApi.me() }
+         }
+     }

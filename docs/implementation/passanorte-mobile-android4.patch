@@ -1,0 +1,585 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+index ce99b2b..1aeba33 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+@@ -25,6 +25,7 @@ import androidx.navigation.navArgument
+ import br.edu.uea.passanorte.ui.screens.CadastroScreen
+ import br.edu.uea.passanorte.ui.screens.CheckinScreen
+ import br.edu.uea.passanorte.ui.screens.ConclusaoRotaScreen
++import br.edu.uea.passanorte.ui.screens.CouponsScreen
+ import br.edu.uea.passanorte.ui.screens.DetalhePontoScreen
+ import br.edu.uea.passanorte.ui.screens.GuiaIaScreen
+ import br.edu.uea.passanorte.ui.screens.HomeScreen
+@@ -41,6 +42,7 @@ object Routes {
+     const val MINHAS_ROTAS = "minhas_rotas"
+     const val GUIA_IA = "guia_ia"
+     const val PERFIL = "perfil"
++    const val CUPONS = "cupons"
+     const val CONCLUSAO_ROTA = "conclusao_rota/{routeId}"
+     const val CHECKIN = "checkin/{spotId}"
+ 
+@@ -115,6 +117,7 @@ private fun PassaNorteNavigation(navController: NavHostController, destination:
+         ) { entry -> DetalhePontoScreen(navController, entry.arguments?.getString(Routes.ARG_SPOT_ID)) }
+         composable(Routes.MINHAS_ROTAS) { MinhasRotasScreen(navController) }
+         composable(Routes.GUIA_IA) { GuiaIaScreen(navController) }
++        composable(Routes.CUPONS) { CouponsScreen(navController) }
+         composable(Routes.PERFIL) { PerfilScreen(navController) }
+         composable(
+             Routes.CONCLUSAO_ROTA,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+index 17d2e88..2ea373d 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+@@ -11,6 +11,8 @@ class AppContainer(context: Context) {
+ 
+     val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/') + "/"
+ 
++    internal val couponAttempts = CouponAttempts(context.applicationContext)
++
+     internal val pendingRewards = PendingRewards(context.applicationContext)
+ 
+     val tokenStore: TokenStore = TokenStore(context.applicationContext)
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/CouponAttempts.kt b/app/src/main/java/br/edu/uea/passanorte/data/CouponAttempts.kt
+new file mode 100644
+index 0000000..126a3ce
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/data/CouponAttempts.kt
+@@ -0,0 +1,34 @@
++package br.edu.uea.passanorte.data
++
++import android.content.Context
++import java.util.UUID
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++
++internal class CouponAttempts(private val context: Context) {
++    private val lock = Mutex()
++
++    private fun prefs(account: String) =
++        context.getSharedPreferences("coupon_attempts_$account", Context.MODE_PRIVATE)
++
++    suspend fun pending(account: String): Set<String> = withContext(Dispatchers.IO) {
++        prefs(account).all.keys.toSet()
++    }
++
++    suspend fun key(account: String, coupon: String): String = withContext(Dispatchers.IO) {
++        lock.withLock {
++            val storage = prefs(account)
++            storage.getString(coupon, null) ?: UUID.randomUUID().toString().also { key ->
++                check(storage.edit().putString(coupon, key).commit()) {
++                    "Não foi possível salvar a tentativa de resgate."
++                }
++            }
++        }
++    }
++
++    suspend fun resolve(account: String, coupon: String) = withContext(Dispatchers.IO) {
++        lock.withLock { prefs(account).edit().remove(coupon).commit() }
++    }
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/Coupons.kt b/app/src/main/java/br/edu/uea/passanorte/data/Coupons.kt
+new file mode 100644
+index 0000000..f4906bb
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/data/Coupons.kt
+@@ -0,0 +1,37 @@
++package br.edu.uea.passanorte.data
++
++import kotlinx.serialization.Serializable
++
++@Serializable
++data class Coupon(
++    val id: String,
++    val title: String,
++    val partnerName: String,
++    val benefit: String,
++    val conditions: String,
++    val cost: Long,
++    val availability: Int,
++    val isActive: Boolean,
++    val alreadyRedeemed: Boolean,
++    val redeemable: Boolean,
++)
++
++@Serializable
++data class CouponReceipt(
++    val id: String,
++    val couponId: String,
++    val code: String,
++    val qrSvg: String,
++    val snapshot: CouponSnapshot,
++    val cost: Long,
++    val status: String,
++    val usedAt: String? = null,
++)
++
++@Serializable
++data class CouponSnapshot(
++    val title: String,
++    val partnerName: String,
++    val benefit: String,
++    val conditions: String,
++)
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+index 537d5f7..a317a9b 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
+ import retrofit2.http.Body
+ import retrofit2.http.DELETE
+ import retrofit2.http.GET
++import retrofit2.http.Header
+ import retrofit2.http.HTTP
+ import retrofit2.http.PATCH
+ import retrofit2.http.POST
+@@ -93,6 +94,21 @@ interface GamificationApi {
+ }
+ 
+ interface BenefitsApi {
++    @GET("api/v1/coupons")
++    suspend fun coupons(): ItemList<Coupon>
++
++    @GET("api/v1/coupons/{coupon_id}")
++    suspend fun coupon(@Path("coupon_id") id: String): Coupon
++
++    @POST("api/v1/coupons/{coupon_id}/redemptions")
++    suspend fun redeem(
++        @Path("coupon_id") id: String,
++        @Header("Idempotency-Key") key: String,
++    ): CouponReceipt
++
++    @GET("api/v1/me/coupons")
++    suspend fun myCoupons(): ItemList<CouponReceipt>
++
+     @GET("api/v1/me/balance")
+     suspend fun balance(): BalanceResponse
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt b/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
+index d260f34..c1b9e7b 100644
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
+@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
+ import androidx.compose.material.icons.rounded.Explore
+ import androidx.compose.material.icons.rounded.Map
+ import androidx.compose.material.icons.rounded.Person
++import androidx.compose.material.icons.rounded.ConfirmationNumber
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+@@ -71,6 +72,7 @@ fun PassaNorteBottomBar(
+         BottomNavItem("home", "Descoberta", Icons.Rounded.Explore, iconSize = 20.dp),
+         BottomNavItem("minhas_rotas", "Minhas Rotas", Icons.Rounded.Map, iconSize = 18.dp, showDot = true),
+         BottomNavItem("guia_ia", "Guia IA", Icons.Rounded.AutoAwesome, iconSize = 22.dp),
++        BottomNavItem(Routes.CUPONS, "Cupons", Icons.Rounded.ConfirmationNumber),
+         BottomNavItem("perfil", "Perfil", Icons.Rounded.Person, iconSize = 16.dp)
+     )
+     Column(
+@@ -84,7 +86,7 @@ fun PassaNorteBottomBar(
+                 .fillMaxWidth()
+                 .height(80.dp)
+                 .padding(horizontal = 16.dp),
+-            horizontalArrangement = Arrangement.spacedBy(23.dp),
++            horizontalArrangement = Arrangement.spacedBy(4.dp),
+             verticalAlignment = Alignment.CenterVertically
+         ) {
+             items.forEach { item ->
+@@ -160,7 +162,7 @@ private fun RowScope.BottomBarButton(
+             text = item.label,
+             fontSize = 11.sp,
+             fontWeight = FontWeight.Medium,
+-            letterSpacing = 0.5.sp,
++            letterSpacing = 0.sp,
+             color = if (selected) GreenPrimary else BodyText
+         )
+     }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CouponsScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CouponsScreen.kt
+new file mode 100644
+index 0000000..d7e286d
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CouponsScreen.kt
+@@ -0,0 +1,256 @@
++package br.edu.uea.passanorte.ui.screens
++
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.content.Context
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.statusBarsPadding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Button
++import androidx.compose.material3.Card
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.graphics.drawscope.scale
++import androidx.compose.ui.graphics.vector.PathParser
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.semantics.contentDescription
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.lifecycle.repeatOnLifecycle
++import androidx.lifecycle.viewmodel.compose.viewModel
++import androidx.navigation.NavHostController
++import br.edu.uea.passanorte.Routes
++import br.edu.uea.passanorte.data.Coupon
++import br.edu.uea.passanorte.data.CouponReceipt
++import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
++import br.edu.uea.passanorte.ui.theme.AppBackground
++import br.edu.uea.passanorte.ui.theme.NavyText
++import br.edu.uea.passanorte.ui.viewmodels.CouponsViewModel
++import java.time.OffsetDateTime
++import java.time.ZoneId
++import java.time.format.DateTimeFormatter
++
++@Composable
++fun CouponsScreen(nav: NavHostController) {
++    val model: CouponsViewModel = viewModel()
++    val state by model.state.collectAsStateWithLifecycle()
++    val owner = LocalLifecycleOwner.current
++    LaunchedEffect(owner, model) {
++        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.refresh() }
++    }
++    var walletSelected by rememberSaveable { mutableStateOf(false) }
++    var receiptId by rememberSaveable { mutableStateOf<String?>(null) }
++    val busy = state.loading || state.redeeming
++
++    Column(Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()) {
++        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
++            Text("Cupons", style = MaterialTheme.typography.headlineMedium, color = NavyText)
++            Text(state.balance?.let { "Saldo: $it guaranás" } ?: "Saldo indisponível")
++            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                if (walletSelected) {
++                    TextButton(onClick = { walletSelected = false }) { Text("Catálogo") }
++                    Button(onClick = { model.refresh() }) { Text("Meus Cupons") }
++                } else {
++                    Button(onClick = { model.refresh() }) { Text("Catálogo") }
++                    TextButton(onClick = { walletSelected = true; model.refresh() }) { Text("Meus Cupons") }
++                }
++            }
++        }
++
++        LazyColumn(
++            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
++            verticalArrangement = Arrangement.spacedBy(10.dp),
++        ) {
++            if (busy) item { CircularProgressIndicator(Modifier.size(24.dp)) }
++            state.message?.let { message -> item { Text(message) } }
++            if (!walletSelected) {
++                items(state.pending.toList(), key = { "pending-$it" }) { id ->
++                    val title = state.catalog.firstOrNull { it.id == id }?.title
++                        ?: state.receipts.firstOrNull { it.couponId == id }?.snapshot?.title
++                    Card(Modifier.fillMaxWidth()) {
++                        Column(Modifier.padding(16.dp)) {
++                            Text(title ?: "Resgate pendente")
++                            Text("A confirmação do resgate ainda não chegou.")
++                            TextButton(onClick = { model.redeem(id) }, enabled = !busy) {
++                                Text("Retomar resgate pendente")
++                            }
++                        }
++                    }
++                }
++            }
++            if (walletSelected) {
++                if (state.receipts.isEmpty() && !busy && state.message == null) {
++                    item { Text("Você ainda não resgatou nenhum cupom.") }
++                }
++                items(state.receipts, key = { it.id }) { receipt ->
++                    Card(onClick = { receiptId = receipt.id }, modifier = Modifier.fillMaxWidth()) {
++                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                            Text(receipt.snapshot.title, style = MaterialTheme.typography.titleMedium)
++                            Text(receipt.snapshot.partnerName)
++                            Text(receipt.useStatus())
++                        }
++                    }
++                }
++            } else {
++                if (state.catalog.isEmpty() && !busy && state.message == null) {
++                    item { Text("Nenhum cupom no catálogo.") }
++                }
++                items(state.catalog, key = { it.id }) { coupon ->
++                    Card(onClick = { model.showCoupon(coupon) }, modifier = Modifier.fillMaxWidth()) {
++                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                            Text(coupon.title, style = MaterialTheme.typography.titleMedium)
++                            Text(coupon.partnerName)
++                            Text(coupon.benefit, maxLines = 2)
++                            Text("${coupon.cost} guaranás · ${coupon.offerStatus(state.balance)}")
++                        }
++                    }
++                }
++            }
++        }
++        PassaNorteBottomBar(Routes.CUPONS) { nav.navigateFromBottomBar(it) }
++    }
++
++    state.detail?.let { coupon ->
++        val pending = coupon.id in state.pending
++        AlertDialog(
++            onDismissRequest = model::dismissCoupon,
++            title = { Text(coupon.title) },
++            text = {
++                Column(
++                    Modifier.verticalScroll(rememberScrollState()),
++                    verticalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
++                    Text(coupon.partnerName)
++                    Text(coupon.benefit)
++                    Text("Condições", style = MaterialTheme.typography.titleSmall)
++                    Text(coupon.conditions)
++                    Text("${coupon.cost} guaranás · ${coupon.offerStatus(state.balance)}")
++                    if (coupon.redeemable && !pending && state.balance?.let { it >= coupon.cost } == true) {
++                        Text("Ao confirmar, o valor será debitado do seu saldo.")
++                    }
++                    state.message?.let { Text(it) }
++                }
++            },
++            confirmButton = {
++                TextButton(
++                    onClick = { model.redeem(coupon.id) },
++                    enabled = !busy && (pending || coupon.redeemable && state.balance?.let { it >= coupon.cost } == true),
++                ) { Text(if (pending) "Consultar resgate pendente" else "Confirmar resgate") }
++            },
++            dismissButton = { TextButton(onClick = model::dismissCoupon, enabled = !state.redeeming) { Text("Voltar") } },
++        )
++    }
++    state.receipts.firstOrNull { it.id == receiptId }?.let { receipt ->
++        ReceiptDialog(receipt) { receiptId = null }
++    }
++}
++
++private fun Coupon.offerStatus(balance: Long?): String = when {
++    alreadyRedeemed -> "Já resgatado"
++    !isActive -> "Indisponível"
++    availability <= 0 -> "Esgotado"
++    balance != null && balance < cost -> "Saldo insuficiente"
++    else -> "$availability disponíveis"
++}
++
++private fun CouponReceipt.useStatus(): String {
++    if (status != "used") return "Disponível para uso"
++    val date = usedAt?.let {
++        runCatching {
++            OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault())
++                .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
++        }.getOrDefault(it)
++    }
++    return date?.let { "Utilizado em $it" } ?: "Utilizado"
++}
++
++@Composable
++private fun ReceiptDialog(receipt: CouponReceipt, close: () -> Unit) {
++    val context = LocalContext.current
++    var copied by remember(receipt.id) { mutableStateOf(false) }
++    AlertDialog(
++        onDismissRequest = close,
++        title = { Text(receipt.snapshot.title) },
++        text = {
++            Column(
++                Modifier.verticalScroll(rememberScrollState()),
++                verticalArrangement = Arrangement.spacedBy(8.dp),
++            ) {
++                Text(receipt.snapshot.partnerName)
++                Text(receipt.snapshot.benefit)
++                Text(receipt.snapshot.conditions)
++                Text(receipt.useStatus())
++                if (receipt.status == "available") CouponQr(receipt.qrSvg)
++                Text(receipt.code, style = MaterialTheme.typography.bodyMedium)
++            }
++        },
++        dismissButton = { TextButton(onClick = close) { Text("Fechar") } },
++        confirmButton = {
++            TextButton(onClick = {
++                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
++                clipboard?.setPrimaryClip(ClipData.newPlainText("Código do cupom", receipt.code))
++                copied = clipboard != null
++            }) { Text(if (copied) "Copiado" else "Copiar código") }
++        },
++    )
++}
++
++@Composable
++private fun CouponQr(svg: String) {
++    // The service supplies a single Segno path in module coordinates. Render only its geometry.
++    val geometry = remember(svg) {
++        val width = Regex("""<svg\b[^>]*\bwidth="([0-9]+)"""").find(svg)
++            ?.groupValues?.get(1)?.toIntOrNull()
++        val transform = Regex("""<path\b[^>]*\btransform="scale\(([0-9]+)\)"""").find(svg)
++            ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..16 }
++        val units = if (width != null && transform != null && width % transform == 0) {
++            (width / transform).takeIf { it in 21..185 }
++        } else null
++        val data = Regex("""<path\b[^>]*\bd="([^"]+)"""").find(svg)?.groupValues?.get(1)
++        if (units != null && data != null && data.length <= 50_000 &&
++            data.all { it in "MmLlHhVvZz0123456789 .-," }
++        ) {
++            runCatching { units to PathParser().parsePathString(data).toPath() }.getOrNull()
++        } else null
++    }
++    if (geometry == null) {
++        Text("QR indisponível. Use o código abaixo.")
++        return
++    }
++    val (units, path) = geometry
++    Canvas(Modifier.size(192.dp).background(Color.White).semantics { contentDescription = "QR do cupom" }) {
++        val factor = size.width / units
++        scale(factor, factor, pivot = Offset.Zero) {
++            drawPath(path, Color.Black, style = Stroke(width = 1f))
++        }
++    }
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CouponsViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CouponsViewModel.kt
+new file mode 100644
+index 0000000..43df24b
+--- /dev/null
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CouponsViewModel.kt
+@@ -0,0 +1,121 @@
++package br.edu.uea.passanorte.ui.viewmodels
++
++import android.app.Application
++import androidx.lifecycle.AndroidViewModel
++import androidx.lifecycle.viewModelScope
++import br.edu.uea.passanorte.PassaNorteApplication
++import br.edu.uea.passanorte.data.Coupon
++import br.edu.uea.passanorte.data.CouponReceipt
++import br.edu.uea.passanorte.ui.ApiError
++import br.edu.uea.passanorte.ui.apiCall
++import kotlinx.coroutines.async
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.launch
++
++data class CouponsState(
++    val catalog: List<Coupon> = emptyList(),
++    val receipts: List<CouponReceipt> = emptyList(),
++    val balance: Long? = null,
++    val pending: Set<String> = emptySet(),
++    val detail: Coupon? = null,
++    val loading: Boolean = false,
++    val redeeming: Boolean = false,
++    val message: String? = null,
++)
++
++class CouponsViewModel(app: Application) : AndroidViewModel(app) {
++    private val container = (app as PassaNorteApplication).container
++    private val api = container.benefitsApi
++    private val mutableState = MutableStateFlow(CouponsState())
++    val state = mutableState.asStateFlow()
++
++    fun refresh() {
++        if (state.value.loading || state.value.redeeming) return
++        mutableState.update { it.copy(loading = true, message = null) }
++        viewModelScope.launch {
++            val account = apiCall { container.authApi.me().id }
++            account.getOrNull()?.let { loadWallet(it) }
++            mutableState.update { it.copy(loading = false, message = account.exceptionOrNull()?.message ?: it.message) }
++        }
++    }
++
++    fun showCoupon(coupon: Coupon) {
++        mutableState.update { it.copy(detail = coupon) }
++        viewModelScope.launch {
++            apiCall { api.coupon(coupon.id) }.onSuccess { latest ->
++                mutableState.update { if (it.detail?.id == coupon.id) it.copy(detail = latest) else it }
++            }.onFailure { error ->
++                mutableState.update {
++                    if (it.detail?.id == coupon.id) it.copy(detail = null, message = error.message) else it
++                }
++            }
++        }
++    }
++
++    fun dismissCoupon() {
++        if (!state.value.redeeming) mutableState.update { it.copy(detail = null) }
++    }
++
++    fun redeem(couponId: String) {
++        if (state.value.redeeming || state.value.loading) return
++        mutableState.update { it.copy(redeeming = true, message = null) }
++        viewModelScope.launch {
++            val result = apiCall {
++                val account = container.authApi.me().id
++                val key = container.couponAttempts.key(account, couponId)
++                val redemption = apiCall { api.redeem(couponId, key) }
++                val error = redemption.exceptionOrNull() as? ApiError
++                if (redemption.isSuccess || (error != null && error.code in definitiveErrors)) {
++                    container.couponAttempts.resolve(account, couponId)
++                }
++                redemption.getOrNull()?.let { receipt ->
++                    mutableState.update {
++                        it.copy(detail = null, receipts = listOf(receipt) + it.receipts.filterNot { old -> old.id == receipt.id })
++                    }
++                }
++                loadWallet(account)
++                redemption.getOrThrow()
++            }
++            mutableState.update {
++                it.copy(
++                    redeeming = false,
++                    message = result.fold(
++                        onSuccess = { "Cupom resgatado. Consulte Meus Cupons." },
++                        onFailure = { error -> error.message },
++                    ),
++                )
++            }
++        }
++    }
++
++    private suspend fun loadWallet(account: String) = coroutineScope {
++        val catalog = async { apiCall { api.coupons().items } }
++        val receipts = async { apiCall { api.myCoupons().items } }
++        val balance = async { apiCall { api.balance().balance } }
++        val pending = container.couponAttempts.pending(account)
++        val offers = catalog.await()
++        val wallet = receipts.await()
++        val total = balance.await()
++        mutableState.update {
++            it.copy(
++                catalog = offers.getOrDefault(it.catalog),
++                receipts = wallet.getOrDefault(it.receipts),
++                balance = total.getOrNull(),
++                pending = pending,
++                message = listOf(offers, wallet, total).firstNotNullOfOrNull { result ->
++                    result.exceptionOrNull()?.message
++                },
++            )
++        }
++    }
++
++    private companion object {
++        val definitiveErrors = setOf(
++            "already_redeemed", "inactive_coupon", "sold_out", "insufficient_balance",
++            "not_found", "idempotency_conflict",
++        )
++    }
++}

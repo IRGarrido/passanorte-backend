@@ -1,0 +1,10 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+@@ -897,5 +897,5 @@
+                             phone = phoneFull(digits),
+                             countryOfOrigin = pais.trim(),
+-                            cpf = digits.takeIf { usarCpf && it.length == 11 }?.let { it.cpfDigitsOnly() },
++                            cpf = cpf.cpfDigitsOnly().takeIf { usarCpf && it.length == 11 },
+                             passport = passaporte.trim().takeIf { !usarCpf },
+                             categoryIds = interessesSelecionados.toList(),
