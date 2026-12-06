@@ -134,7 +134,8 @@ def list_spots(
 
 @router.get("/tourist-spots/{spot_id}", response_model=TouristSpotDetail)
 def get_spot(spot_id: str, db: Session = Depends(get_db)) -> TouristSpotDetail:
-    spot = _public_spots(db).filter(TouristSpot.id == spot_id).first()
+    # Saved points retain an informative detail after permanent closure.
+    spot = _spot_query(db).filter(TouristSpot.id == spot_id).first()
     if spot is None:
         raise ApiError(code="not_found", message="Ponto turístico não encontrado.", status_code=404)
     return spot_detail(db, spot)

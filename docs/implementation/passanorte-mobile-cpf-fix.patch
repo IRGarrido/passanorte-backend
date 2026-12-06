@@ -1,0 +1,14 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+@@ -1114,8 +1114,8 @@
+     val sb = StringBuilder()
+     d.forEachIndexed { i, c ->
+         when (i) {
+-            2, 5 -> sb.append('.').append(c)
+-            8 -> sb.append('-').append(c)
++            3, 6 -> sb.append('.').append(c)
++            9 -> sb.append('-').append(c)
+             else -> sb.append(c)
+         }
+     }

@@ -1,0 +1,292 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/LoginScreen.kt
+@@ -72,8 +72,6 @@
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.CompassBrown
+ import br.edu.uea.passanorte.ui.theme.DividerBlue
+-import br.edu.uea.passanorte.ui.theme.FieldBlue
+-import br.edu.uea.passanorte.ui.theme.GovBrBlue
+ import br.edu.uea.passanorte.ui.theme.GreenDeep
+ import br.edu.uea.passanorte.ui.theme.GreenPrimary
+ import br.edu.uea.passanorte.ui.theme.LogoRing
+@@ -83,7 +81,7 @@
+ 
+ @Composable
+ fun LoginScreen(navController: NavHostController) {
+-    var identifier by rememberSaveable { mutableStateOf("") }
++    var email by rememberSaveable { mutableStateOf("") }
+     var password by rememberSaveable { mutableStateOf("") }
+     var rememberMe by rememberSaveable { mutableStateOf(true) }
+     var showPassword by rememberSaveable { mutableStateOf(false) }
+@@ -132,8 +130,8 @@
+         }
+ 
+         AuthenticationCard(
+-            identifier = identifier,
+-            onIdentifierChange = { identifier = it },
++            email = email,
++            onEmailChange = { email = it },
+             password = password,
+             onPasswordChange = { password = it },
+             showPassword = showPassword,
+@@ -143,13 +141,12 @@
+             loading = loggingIn,
+             errorMessage = authError,
+             onLogin = {
+-                authViewModel.login(identifier, password) {
++                authViewModel.login(email, password) {
+                     navController.navigate(Routes.HOME) {
+                         popUpTo(Routes.LOGIN) { inclusive = true }
+                     }
+                 }
+-            },
+-            onCadastro = { navController.navigate(Routes.CADASTRO) }
++            }
+         )
+ 
+         Spacer(Modifier.height(24.dp))
+@@ -182,7 +179,7 @@
+                     )
+                     Spacer(Modifier.width(8.dp))
+                     Text(
+-                        text = "Cadastrar novo passaporte",
++                        text = "Criar conta",
+                         fontSize = 14.sp,
+                         fontWeight = FontWeight.Medium,
+                         color = GreenPrimary
+@@ -320,8 +317,8 @@
+ 
+ @Composable
+ private fun AuthenticationCard(
+-    identifier: String,
+-    onIdentifierChange: (String) -> Unit,
++    email: String,
++    onEmailChange: (String) -> Unit,
+     password: String,
+     onPasswordChange: (String) -> Unit,
+     showPassword: Boolean,
+@@ -330,8 +327,7 @@
+     onRememberMeChange: (Boolean) -> Unit,
+     loading: Boolean,
+     errorMessage: String?,
+-    onLogin: () -> Unit,
+-    onCadastro: () -> Unit
++    onLogin: () -> Unit
+ ) {
+     Surface(
+         shape = RoundedCornerShape(32.dp),
+@@ -341,7 +337,7 @@
+     ) {
+         Column(Modifier.padding(24.dp)) {
+             Text(
+-                text = "E-mail, CPF ou Passaporte",
++                text = "E-mail",
+                 fontSize = 12.sp,
+                 fontWeight = FontWeight.Medium,
+                 letterSpacing = 0.5.sp,
+@@ -360,9 +356,10 @@
+                 )
+             }
+             PillTextField(
+-                value = identifier,
+-                onValueChange = onIdentifierChange,
++                value = email,
++                onValueChange = onEmailChange,
+                 placeholder = "viajante@passanorte.br",
++                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                 leading = {
+                     Icon(
+                         Icons.Rounded.Badge,
+@@ -385,6 +382,7 @@
+                 value = password,
+                 onValueChange = onPasswordChange,
+                 placeholder = "••••••••",
++                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                 visualTransformation = if (showPassword) VisualTransformation.None
+                 else PasswordVisualTransformation(),
+                 leading = {
+@@ -487,93 +485,6 @@
+                     )
+                 }
+             }
+-            Spacer(Modifier.height(16.dp))
+-            Row(verticalAlignment = Alignment.CenterVertically) {
+-                Box(
+-                    Modifier
+-                        .weight(1f)
+-                        .height(1.dp)
+-                        .background(DividerBlue)
+-                )
+-                Column(
+-                    modifier = Modifier.padding(start = 12.dp, end = 27.dp),
+-                    horizontalAlignment = Alignment.Start
+-                ) {
+-                    Text(
+-                        text = "OU",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        letterSpacing = 0.55.sp,
+-                        color = MutedText
+-                    )
+-                    Text(
+-                        text = "CONTINUE",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        letterSpacing = 0.55.sp,
+-                        color = MutedText
+-                    )
+-                    Text(
+-                        text = "COM",
+-                        fontSize = 11.sp,
+-                        fontWeight = FontWeight.Medium,
+-                        letterSpacing = 0.55.sp,
+-                        color = MutedText
+-                    )
+-                }
+-            }
+-            Spacer(Modifier.height(16.dp))
+-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = FieldBlue,
+-                    modifier = Modifier
+-                        .weight(1f)
+-                        .height(48.dp)
+-                        .clickable { },
+-                ) {
+-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+-                    Text(
+-                        text = "gov.br",
+-                        fontSize = 15.sp,
+-                        fontWeight = FontWeight.Bold,
+-                        color = GovBrBlue
+-                    )
+-                }
+-                }
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = FieldBlue,
+-                    modifier = Modifier
+-                        .weight(1f)
+-                        .height(48.dp)
+-                        .clickable { },
+-                ) {
+-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+-                    Image(
+-                        painter = painterResource(R.drawable.ic_google_g),
+-                        contentDescription = "Google",
+-                        modifier = Modifier.size(20.dp)
+-                    )
+-                }
+-                }
+-                Surface(
+-                    shape = RoundedCornerShape(50),
+-                    color = FieldBlue,
+-                    modifier = Modifier
+-                        .weight(1f)
+-                        .height(48.dp)
+-                        .clickable { },
+-                ) {
+-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+-                    Image(
+-                        painter = painterResource(R.drawable.ic_social_id),
+-                        contentDescription = "ID",
+-                        modifier = Modifier.size(width = 14.dp, height = 18.dp)
+-                    )
+-                }
+-                }
+-            }
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/components/PillTextField.kt b/app/src/main/java/br/edu/uea/passanorte/ui/components/PillTextField.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/components/PillTextField.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/components/PillTextField.kt
+@@ -7,6 +7,7 @@
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+@@ -31,7 +32,8 @@
+     modifier: Modifier = Modifier,
+     visualTransformation: VisualTransformation = VisualTransformation.None,
+     leading: @Composable (() -> Unit)? = null,
+-    trailing: @Composable (() -> Unit)? = null
++    trailing: @Composable (() -> Unit)? = null,
++    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+ ) {
+     Surface(
+         shape = RoundedCornerShape(50),
+@@ -49,6 +51,7 @@
+                 value = value,
+                 onValueChange = onValueChange,
+                 singleLine = true,
++                keyboardOptions = keyboardOptions,
+                 visualTransformation = visualTransformation,
+                 textStyle = TextStyle(
+                     fontSize = 16.sp,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+@@ -1,6 +1,7 @@
+ package br.edu.uea.passanorte.ui.viewmodels
+ 
+ import android.app.Application
++import android.util.Patterns
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+ import br.edu.uea.passanorte.PassaNorteApplication
+@@ -29,11 +30,16 @@
+     private val _state = MutableStateFlow<AuthState>(AuthState.Idle)
+     val state: StateFlow<AuthState> = _state
+ 
+-    fun login(identifier: String, password: String, onSuccess: () -> Unit) {
++    fun login(email: String, password: String, onSuccess: () -> Unit) {
+         if (_state.value is AuthState.Loading) return
++        val address = email.trim()
++        if (!Patterns.EMAIL_ADDRESS.matcher(address).matches()) {
++            _state.value = AuthState.Failed("invalid_email", "Informe um e-mail válido.")
++            return
++        }
+         _state.value = AuthState.Loading
+         viewModelScope.launch {
+-            apiCall { container.publicAuthApi.login(LoginRequest(email = identifier.trim(), password = password)) }
++            apiCall { container.publicAuthApi.login(LoginRequest(email = address, password = password)) }
+                 .onSuccess { tokens ->
+                     container.tokenStore.start(tokens)
+                     _state.value = AuthState.Authenticated
+@@ -87,14 +93,8 @@
+                 )
+             }
+                 .onSuccess {
+-                    // Cadastro já retorna MeResponse; logar para emitir o par de tokens.
+-                    apiCall { container.publicAuthApi.login(LoginRequest(email = email.trim(), password = password)) }
+-                        .onSuccess { tokens ->
+-                            container.tokenStore.start(tokens)
+-                            _state.value = AuthState.Authenticated
+-                            onSuccess()
+-                        }
+-                        .onFailure { e -> _state.value = AuthState.Failed(failCode(e), message(e)) }
++                    _state.value = AuthState.Idle
++                    onSuccess()
+                 }
+                 .onFailure { e -> _state.value = AuthState.Failed(failCode(e), message(e)) }
+         }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+@@ -905,7 +905,7 @@
+                             passport = passaporte.trim().takeIf { !usarCpf },
+                             categoryIds = interessesSelecionados.toList(),
+                             onSuccess = {
+-                                navController.navigate(Routes.HOME) {
++                                navController.navigate(Routes.LOGIN) {
+                                     popUpTo(Routes.LOGIN) { inclusive = true }
+                                 }
+                             }

@@ -1,0 +1,78 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+@@ -1,5 +1,10 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import android.Manifest
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.ui.platform.LocalContext
++import br.edu.uea.passanorte.ui.location.GpsLocator
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.border
+@@ -99,6 +104,12 @@
+ fun CheckinScreen(navController: NavHostController, spotId: String?) {
+     val viewModel: CheckinViewModel = viewModel()
+     val state by viewModel.state.collectAsStateWithLifecycle()
++    val context = LocalContext.current
++    val requestLocation = rememberLauncherForActivityResult(
++        ActivityResultContracts.RequestMultiplePermissions()
++    ) {
++        viewModel.refreshPosition()
++    }
+ 
+     LaunchedEffect(spotId) {
+         if (spotId != null) viewModel.load(spotId)
+@@ -134,7 +145,19 @@
+                     distanceM = state.distanceM,
+                     inside = state.inside,
+                 )
+-                TextButton(onClick = viewModel::refreshPosition, enabled = state.spot != null && !state.submitting) {
++                TextButton(
++                    onClick = {
++                        if (GpsLocator.hasPrecisePermission(context)) {
++                            viewModel.refreshPosition()
++                        } else {
++                            requestLocation.launch(arrayOf(
++                                Manifest.permission.ACCESS_FINE_LOCATION,
++                                Manifest.permission.ACCESS_COARSE_LOCATION,
++                            ))
++                        }
++                    },
++                    enabled = state.spot != null && !state.submitting,
++                ) {
+                     Text("Atualizar localização")
+                 }
+                 ValidationModule(
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt b/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
+@@ -18,6 +18,10 @@
+ 
+ /** Localização única para o check-in por proximidade (backend valida haversine <= tolerance_radius_m). */
+ object GpsLocator {
++
++    fun hasPrecisePermission(context: Context): Boolean =
++        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
++            PackageManager.PERMISSION_GRANTED
+ 
+     fun hasPermission(context: Context): Boolean {
+         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+@@ -127,6 +127,12 @@
+ 
+     private fun updatePosition(spot: TouristSpotDetail) {
+         _state.value = _state.value.copy(position = null, distanceM = null, inside = false, errorMessage = null)
++        if (!GpsLocator.hasPrecisePermission(getApplication())) {
++            _state.value = _state.value.copy(
++                errorMessage = "Ative a localização precisa do PassaNorte nas permissões para marcar presença."
++            )
++            return
++        }
+         viewModelScope.launch {
+             val pos = GpsLocator.current(getApplication())
+             if (pos == null) {

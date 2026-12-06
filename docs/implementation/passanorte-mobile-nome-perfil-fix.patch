@@ -1,0 +1,127 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+@@ -97,11 +97,6 @@
+ 
+     LaunchedEffect(Unit) { viewModel.refresh() }
+ 
+-    var nomeCompleto by rememberSaveable(state.user?.id, state.user?.name, state.user?.surname) {
+-        mutableStateOf(
+-            state.user?.let { "${it.name} ${it.surname}".trim() } ?: ""
+-        )
+-    }
+     var telefone by rememberSaveable(state.user?.id, state.user?.phone) {
+         mutableStateOf(state.user?.phone.orEmpty())
+     }
+@@ -135,8 +130,8 @@
+                 )
+                 DadosCadastraisCard(
+                     user = state.user,
+-                    nomeCompleto = nomeCompleto,
+-                    onNomeCompletoChange = { nomeCompleto = it },
++                    nomeCompleto = state.nomeCompleto,
++                    onNomeCompletoChange = viewModel::updateFullName,
+                     telefone = telefone,
+                     onTelefoneChange = { telefone = it }
+                 )
+@@ -164,10 +159,7 @@
+                     .padding(horizontal = 16.dp)
+                     .height(48.dp)
+                     .clickable(enabled = state.user != null && state.interestsLoaded && !state.loading && !state.saving) {
+-                        val partes = nomeCompleto.trim().split(Regex("\\s+"), limit = 2)
+-                        val name = partes.getOrNull(0)?.takeIf { it.isNotBlank() }
+-                        val surname = partes.getOrNull(1)?.takeIf { it.isNotBlank() }
+-                        viewModel.save(name, surname, telefone.trim().takeIf { it.isNotBlank() })
++                        viewModel.save(telefone)
+                     },
+             ) {
+                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+@@ -357,7 +349,7 @@
+                     ) {
+                         Image(
+                             painter = painterResource(R.drawable.profile_marina),
+-                            contentDescription = "Foto de Marina Duarte",
++                            contentDescription = "Foto do perfil",
+                             contentScale = ContentScale.Crop,
+                             modifier = Modifier
+                                 .fillMaxSize()
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+@@ -28,6 +28,7 @@
+     val errorMessage: String? = null,
+     val savedMessage: String? = null,
+     val user: MeResponse? = null,
++    val nomeCompleto: String = "",
+     val balance: Long = 0,
+     val stamps: Int = 0,
+     val routesCompleted: Int = 0,
+@@ -36,6 +37,8 @@
+     val interestsLoaded: Boolean = false,
+     val preferencias: PerfilPreferencias = PerfilPreferencias(),
+ )
++
++private fun MeResponse.fullName() = "$name $surname".trim()
+ 
+ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+ 
+@@ -71,6 +74,7 @@
+                 loading = false,
+                 preferencias = restored ?: _state.value.preferencias,
+                 user = meR.getOrNull() ?: _state.value.user,
++                nomeCompleto = meR.getOrNull()?.fullName() ?: _state.value.nomeCompleto,
+                 interests = interestsR.getOrNull()?.categoryIds?.toSet() ?: _state.value.interests,
+                 interestsLoaded = interestsR.isSuccess,
+                 availableCategories = categoriesR.getOrNull()?.items ?: _state.value.availableCategories,
+@@ -97,19 +101,38 @@
+         _state.value = current.copy(preferencias = change(current.preferencias), savedMessage = null)
+     }
+ 
+-    fun save(name: String?, surname: String?, phone: String?) {
++    fun updateFullName(value: String) {
++        val current = _state.value
++        if (current.saving || current.loading || current.user == null) return
++        _state.value = current.copy(nomeCompleto = value, savedMessage = null, errorMessage = null)
++    }
++
++    fun save(phone: String) {
+         val draft = _state.value
+         val user = draft.user ?: return
+         if (draft.saving || draft.loading || !draft.interestsLoaded) return
++        val fullName = draft.nomeCompleto.trim()
++        if (fullName.isEmpty()) {
++            _state.value = draft.copy(savedMessage = null, errorMessage = "Informe o nome completo.")
++            return
++        }
++        val nameChanged = fullName != user.fullName()
++        val parts = fullName.split(Regex("\\s+"), limit = 2)
+         _state.value = draft.copy(saving = true, errorMessage = null, savedMessage = null)
+         viewModelScope.launch {
+             val update = MeUpdate(
+-                name = name?.trim()?.takeIf { it.isNotEmpty() && it != user.name },
+-                surname = surname?.trim()?.takeIf { it.isNotEmpty() && it != user.surname },
+-                phone = phone?.trim()?.takeIf { it.isNotEmpty() && it != user.phone },
++                name = parts.first().takeIf { nameChanged },
++                surname = parts.getOrElse(1) { "" }.takeIf { nameChanged },
++                phone = phone.trim()?.takeIf { it.isNotEmpty() && it != user.phone },
+             )
+             val profile = if (update.name != null || update.surname != null || update.phone != null) {
+-                apiCall { container.authApi.updateMe(update) }
++                apiCall {
++                    val updated = container.authApi.updateMe(update)
++                    if (nameChanged && (updated.name != update.name || updated.surname != update.surname)) {
++                        throw ApiError("profile_name_not_saved", "O servidor não confirmou a alteração do nome.", 0)
++                    }
++                    updated
++                }
+             } else {
+                 Result.success(user)
+             }
+@@ -125,6 +148,7 @@
+             _state.value = _state.value.copy(
+                 saving = false,
+                 user = profile.getOrNull() ?: user,
++                nomeCompleto = profile.getOrNull()?.fullName() ?: draft.nomeCompleto,
+                 interests = interests.getOrNull()?.categoryIds?.toSet() ?: draft.interests,
+                 savedMessage = if (preferencesSaved) "Perfil e preferências salvos!" else null,
+                 errorMessage = error ?: if (preferencesSaved) null else "Não foi possível salvar as preferências locais.",

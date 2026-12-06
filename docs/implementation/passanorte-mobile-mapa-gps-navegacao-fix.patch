@@ -1,0 +1,376 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt b/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/components/PassaNorteBottomBar.kt
+@@ -1,5 +1,7 @@
+ package br.edu.uea.passanorte.ui.components
+ 
++import androidx.navigation.NavHostController
++import br.edu.uea.passanorte.Routes
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+@@ -50,6 +52,15 @@
+     val iconSize: Dp = 20.dp,
+     val showDot: Boolean = false
+ )
++
++internal fun NavHostController.navigateFromBottomBar(route: String) {
++    if (currentDestination?.route == route) return
++    navigate(route) {
++        popUpTo(Routes.HOME) { saveState = route != Routes.HOME }
++        launchSingleTop = true
++        restoreState = route != Routes.HOME
++    }
++}
+ 
+ @Composable
+ fun PassaNorteBottomBar(
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/ConclusaoRotaScreen.kt
+@@ -60,6 +60,7 @@
+ import br.edu.uea.passanorte.R
+ import br.edu.uea.passanorte.Routes
+ import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.CompassBrown
+@@ -187,11 +188,7 @@
+                 .background(AppBackground)
+         ) {
+             PassaNorteBottomBar(currentRoute = "") { route ->
+-                navController.navigate(route) {
+-                    popUpTo(Routes.HOME) { saveState = true }
+-                    launchSingleTop = true
+-                    restoreState = true
+-                }
++                navController.navigateFromBottomBar(route)
+             }
+         }
+     }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/GuiaIaScreen.kt
+@@ -72,6 +72,7 @@
+ import br.edu.uea.passanorte.R
+ import br.edu.uea.passanorte.Routes
+ import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.CompassBrown
+@@ -134,11 +135,7 @@
+             }
+         )
+         PassaNorteBottomBar(currentRoute = Routes.GUIA_IA) { route ->
+-            navController.navigate(route) {
+-                popUpTo(Routes.HOME) { saveState = true }
+-                launchSingleTop = true
+-                restoreState = true
+-            }
++            navController.navigateFromBottomBar(route)
+         }
+     }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+@@ -78,6 +78,7 @@
+ import br.edu.uea.passanorte.R
+ import br.edu.uea.passanorte.Routes
+ import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.CompassBrown
+@@ -271,11 +272,7 @@
+         Header(modifier = Modifier.align(Alignment.TopCenter))
+         Box(Modifier.align(Alignment.BottomCenter)) {
+             PassaNorteBottomBar(currentRoute = Routes.HOME) { route ->
+-            navController.navigate(route) {
+-                popUpTo(Routes.HOME) { saveState = true }
+-                launchSingleTop = true
+-                restoreState = true
+-            }
++            navController.navigateFromBottomBar(route)
+         }
+         }
+     }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/MinhasRotasScreen.kt
+@@ -41,6 +41,7 @@
+ import br.edu.uea.passanorte.R
+ import br.edu.uea.passanorte.Routes
+ import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.CompassBrown
+@@ -144,11 +145,7 @@
+             }
+         }
+         PassaNorteBottomBar(currentRoute = Routes.MINHAS_ROTAS) { route ->
+-            navController.navigate(route) {
+-                popUpTo(Routes.HOME) { saveState = true }
+-                launchSingleTop = true
+-                restoreState = true
+-            }
++            navController.navigateFromBottomBar(route)
+         }
+     }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+@@ -73,6 +73,7 @@
+ import br.edu.uea.passanorte.data.CategoryOut
+ import br.edu.uea.passanorte.data.MeResponse
+ import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.CompassBrown
+@@ -225,11 +226,7 @@
+             Spacer(Modifier.height(24.dp))
+         }
+         PassaNorteBottomBar(currentRoute = Routes.PERFIL) { route ->
+-            navController.navigate(route) {
+-                popUpTo(Routes.HOME) { saveState = true }
+-                launchSingleTop = true
+-                restoreState = true
+-            }
++            navController.navigateFromBottomBar(route)
+         }
+     }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CheckinScreen.kt
+@@ -40,6 +40,7 @@
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -68,6 +69,7 @@
+ import br.edu.uea.passanorte.data.TouristSpotDetail
+ import br.edu.uea.passanorte.data.VisitResult
+ import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.location.FixedPosition
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+@@ -132,6 +134,9 @@
+                     distanceM = state.distanceM,
+                     inside = state.inside,
+                 )
++                TextButton(onClick = viewModel::refreshPosition, enabled = state.spot != null && !state.submitting) {
++                    Text("Atualizar localização")
++                }
+                 ValidationModule(
+                     spot = state.spot,
+                     position = state.position,
+@@ -156,7 +161,7 @@
+                             val route = state.enrolledRoute
+                             if (success && route?.status == "completed") {
+                                 navController.navigate(Routes.conclusao(route.id))
+-                            } else {
++                            } else if (success) {
+                                 navController.popBackStack()
+                             }
+                         }
+@@ -167,11 +172,7 @@
+             }
+         }
+         PassaNorteBottomBar(currentRoute = "") { route ->
+-            navController.navigate(route) {
+-                popUpTo(Routes.HOME) { saveState = true }
+-                launchSingleTop = true
+-                restoreState = true
+-            }
++            navController.navigateFromBottomBar(route)
+         }
+     }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/CheckinViewModel.kt
+@@ -121,10 +121,17 @@
+     private fun errorText(result: Result<*>): String? =
+         result.exceptionOrNull()?.let { (it as? ApiError)?.message }
+ 
++    fun refreshPosition() {
++        _state.value.spot?.let(::updatePosition)
++    }
++
+     private fun updatePosition(spot: TouristSpotDetail) {
++        _state.value = _state.value.copy(position = null, distanceM = null, inside = false, errorMessage = null)
+         viewModelScope.launch {
+             val pos = GpsLocator.current(getApplication())
+-            if (pos != null) {
++            if (pos == null) {
++                _state.value = _state.value.copy(errorMessage = "Não foi possível obter uma localização recente. Atualize a localização.")
++            } else {
+                 val distance = haversine(
+                     lat1 = pos.latitude, lon1 = pos.longitude,
+                     lat2 = spot.latitude, lon2 = spot.longitude,
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+@@ -1,5 +1,6 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import android.net.Uri
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+@@ -62,6 +63,7 @@
+ import br.edu.uea.passanorte.data.ScheduleWindow
+ import br.edu.uea.passanorte.data.TouristSpotDetail
+ import br.edu.uea.passanorte.ui.components.PassaNorteBottomBar
++import br.edu.uea.passanorte.ui.components.navigateFromBottomBar
+ import br.edu.uea.passanorte.ui.theme.AppBackground
+ import br.edu.uea.passanorte.ui.theme.BodyText
+ import br.edu.uea.passanorte.ui.theme.DividerBlue
+@@ -188,17 +190,13 @@
+                     TitleBlock(spot)
+                     CheckinCard { navController.navigate(Routes.checkin(spot.id)) }
+                     HorariosCard(spot)
+-                    ComoChegarSection(spot.mapsUrl)
++                    ComoChegarSection(spot.latitude, spot.longitude)
+                     HistoriaSection(spot.description)
+                     EventosSection(spot.events)
+                     Spacer(Modifier.height(16.dp))
+                 }
+                 PassaNorteBottomBar(currentRoute = Routes.DETALHE) { route ->
+-                    navController.navigate(route) {
+-                        popUpTo(Routes.HOME) { saveState = true }
+-                        launchSingleTop = true
+-                        restoreState = true
+-                    }
++                    navController.navigateFromBottomBar(route)
+                 }
+             }
+         }
+@@ -608,7 +606,11 @@
+ }
+ 
+ @Composable
+-private fun ComoChegarSection(mapsUrl: String) {
++private fun ComoChegarSection(latitude: Double, longitude: Double) {
++    val mapsUrl = Uri.parse("https://www.google.com/maps/search/").buildUpon()
++        .appendQueryParameter("api", "1")
++        .appendQueryParameter("query", "$latitude,$longitude")
++        .build().toString()
+     val handler = LocalUriHandler.current
+     var failed by rememberSaveable { mutableStateOf(false) }
+     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/SpotDetailViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/SpotDetailViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/SpotDetailViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/SpotDetailViewModel.kt
+@@ -27,16 +27,21 @@
+     val state: StateFlow<SpotDetailUiState> = _state
+ 
+     fun load(spotId: String) {
+-        _state.value = _state.value.copy(loading = true, errorMessage = null)
++        if (_state.value.loading) return
++        _state.value = SpotDetailUiState(loading = true)
+         viewModelScope.launch {
+             val spot = apiCall { container.catalogApi.spot(spotId) }
+-            val visit = apiCall { container.gamificationApi.visit(spotId) }
+             _state.value = SpotDetailUiState(
+                 loading = false,
+                 spot = spot.getOrNull(),
+-                visited = visit.getOrNull()?.status == "validated",
+                 errorMessage = errorText(spot),
+             )
++            if (spot.isSuccess) {
++                val visit = apiCall { container.gamificationApi.visit(spotId) }
++                if (_state.value.spot?.id == spotId) {
++                    _state.value = _state.value.copy(visited = visit.getOrNull()?.status == "validated")
++                }
++            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt b/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/location/GpsLocator.kt
+@@ -8,12 +8,11 @@
+ import android.location.LocationManager
+ import android.os.Build
+ import android.os.CancellationSignal
++import android.os.SystemClock
+ import androidx.core.content.ContextCompat
+ import kotlin.coroutines.resume
+-import kotlin.coroutines.resumeWithException
+ import kotlinx.coroutines.suspendCancellableCoroutine
+-import kotlin.coroutines.resume
+-import kotlin.coroutines.resumeWithException
++import kotlinx.coroutines.withTimeoutOrNull
+ 
+ data class FixedPosition(val latitude: Double, val longitude: Double, val accuracyM: Float?)
+ 
+@@ -44,15 +43,20 @@
+             context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                 ?: return null
+         val provider = bestProvider(lm)
+-        val last = runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
++        val current = withTimeoutOrNull(8_000) {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++                awaitCurrentLocationR(lm, provider, ContextCompat.getMainExecutor(context))
++            } else {
++                awaitSingleUpdateLegacy(lm, provider)
++            }
++        }
++        return current ?: runCatching { lm.getLastKnownLocation(provider) }.getOrNull()?.toRecentPosition()
++    }
+ 
+-        // Sempre pede um fix fresco para o geofence (fallback: último known).
+-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+-            awaitCurrentLocationR(lm, provider, executor = ContextCompat.getMainExecutor(context))
+-                ?: last?.let { FixedPosition(it.latitude, it.longitude, it.accuracy) }
+-        } else {
+-            awaitSingleUpdateLegacy(lm, provider) ?: last?.let { FixedPosition(it.latitude, it.longitude, it.accuracy) }
+-        }
++    private fun Location.toRecentPosition(): FixedPosition? {
++        val ageNanos = SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos
++        if (ageNanos !in 0L..60_000_000_000L) return null
++        return FixedPosition(latitude, longitude, accuracy.takeIf { hasAccuracy() })
+     }
+ 
+     private suspend fun awaitCurrentLocationR(
+@@ -63,12 +67,13 @@
+         suspendCancellableCoroutine { cont ->
+             try {
+                 val signal = CancellationSignal()
++                cont.invokeOnCancellation { signal.cancel() }
+                 lm.getCurrentLocation(
+                     provider,
+                     signal,
+                     executor,
+                     java.util.function.Consumer { location: Location? ->
+-                        cont.resume(location?.let { FixedPosition(it.latitude, it.longitude, it.accuracy) })
++                        if (cont.isActive) cont.resume(location?.toRecentPosition())
+                     },
+                 )
+             } catch (e: Exception) {
+@@ -81,12 +86,12 @@
+         suspendCancellableCoroutine { cont ->
+             try {
+                 val listener = LocationListener { location ->
+-                    cont.resume(FixedPosition(location.latitude, location.longitude, location.accuracy))
++                    if (cont.isActive) cont.resume(location.toRecentPosition())
+                 }
+                 cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
+                 lm.requestSingleUpdate(provider, listener, null)
+             } catch (e: Exception) {
+-                cont.resumeWithException(e)
++                cont.resume(null)
+             }
+         }
+ }

@@ -1179,6 +1179,7 @@ Campos da matriz mantêm sua origem. `escopo_plano` contém a promoção aprovad
 - escopo_plano: MVP
 - sprints: S3/S4
 - entrega_planejada: Detalhes e já visitado
+- atualização_android: Horários e situação do ponto implementados no escopo da Android 2. A descoberta omite pontos permanentemente fechados e a consulta direta pelo ID informa o fechamento de pontos ainda existentes. Aceite visual pendente.
 - escopo_matriz: MVP
 - id_anterior: RF27
 - persona_matriz: Turista

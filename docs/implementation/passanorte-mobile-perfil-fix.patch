@@ -1,0 +1,191 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+@@ -10,9 +10,17 @@
+ import br.edu.uea.passanorte.data.MeUpdate
+ import br.edu.uea.passanorte.ui.ApiError
+ import br.edu.uea.passanorte.ui.apiCall
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.launch
++
++data class PerfilPreferencias(
++    val notificacoes: Boolean = true,
++    val modoOffline: Boolean = true,
++    val exibirSelos: Boolean = false,
++)
+ 
+ data class PerfilUiState(
+     val loading: Boolean = false,
+@@ -25,6 +33,8 @@
+     val routesCompleted: Int = 0,
+     val availableCategories: List<CategoryOut> = emptyList(),
+     val interests: Set<String> = emptySet(),
++    val interestsLoaded: Boolean = false,
++    val preferencias: PerfilPreferencias = PerfilPreferencias(),
+ )
+ 
+ class PerfilViewModel(app: Application) : AndroidViewModel(app) {
+@@ -34,8 +44,11 @@
+     private val _state = MutableStateFlow(PerfilUiState())
+     val state: StateFlow<PerfilUiState> = _state
+ 
++    private fun preferences(userId: String) =
++        getApplication<Application>().getSharedPreferences("profile_preferences_$userId", android.content.Context.MODE_PRIVATE)
++
+     fun refresh() {
+-        if (_state.value.loading) return
++        if (_state.value.loading || _state.value.saving) return
+         _state.value = _state.value.copy(loading = true, errorMessage = null, savedMessage = null)
+         viewModelScope.launch {
+             val meR = apiCall { container.authApi.me() }
+@@ -44,10 +57,22 @@
+             val visitsR = apiCall { container.gamificationApi.visits() }
+             val enrollmentsR = apiCall { container.gamificationApi.enrollments() }
+             val balanceR = apiCall { container.benefitsApi.balance() }
++            val restored = meR.getOrNull()?.let { user ->
++                withContext(Dispatchers.IO) {
++                    val prefs = preferences(user.id)
++                    PerfilPreferencias(
++                        notificacoes = prefs.getBoolean("notifications", true),
++                        modoOffline = prefs.getBoolean("offline", true),
++                        exibirSelos = prefs.getBoolean("show_stamps", false),
++                    )
++                }
++            }
+             _state.value = _state.value.copy(
+                 loading = false,
++                preferencias = restored ?: _state.value.preferencias,
+                 user = meR.getOrNull() ?: _state.value.user,
+                 interests = interestsR.getOrNull()?.categoryIds?.toSet() ?: _state.value.interests,
++                interestsLoaded = interestsR.isSuccess,
+                 availableCategories = categoriesR.getOrNull()?.items ?: _state.value.availableCategories,
+                 stamps = visitsR.getOrNull()?.items?.size ?: _state.value.stamps,
+                 routesCompleted = enrollmentsR.getOrNull()?.items?.count { it.status == "completed" }
+@@ -59,49 +84,51 @@
+     }
+ 
+     fun toggleInterest(categoryId: String) {
++        if (_state.value.loading || _state.value.saving || !_state.value.interestsLoaded) return
+         val current = _state.value.interests
+         _state.value = _state.value.copy(
+             interests = if (categoryId in current) current - categoryId else current + categoryId,
+         )
+     }
+ 
+-    /** Salva nome/sobrenome/telefone (PATCH /me) e interesses (PUT /me/interests). */
++    fun updatePreferences(change: (PerfilPreferencias) -> PerfilPreferencias) {
++        val current = _state.value
++        if (current.loading || current.saving || current.user == null) return
++        _state.value = current.copy(preferencias = change(current.preferencias), savedMessage = null)
++    }
++
+     fun save(name: String?, surname: String?, phone: String?) {
+-        if (_state.value.saving) return
+-        _state.value = _state.value.copy(saving = true, errorMessage = null, savedMessage = null)
++        val draft = _state.value
++        val user = draft.user ?: return
++        if (draft.saving || draft.loading || !draft.interestsLoaded) return
++        _state.value = draft.copy(saving = true, errorMessage = null, savedMessage = null)
+         viewModelScope.launch {
+-            var firstError: String? = null
+-            val nameOk = name?.trim()?.isNotEmpty() == true
+-            val surnameOk = surname?.trim()?.isNotEmpty() == true
+-            val phoneOk = phone?.trim()?.isNotEmpty() == true
+-            if (nameOk || surnameOk || phoneOk) {
+-                apiCall {
+-                    container.authApi.updateMe(
+-                        MeUpdate(
+-                            name = if (nameOk) name!!.trim() else null,
+-                            surname = if (surnameOk) surname!!.trim() else null,
+-                            phone = if (phoneOk) phone!!.trim() else null,
+-                        ),
+-                    )
+-                }
+-                    .onFailure { e -> firstError = (e as? ApiError)?.message }
++            val update = MeUpdate(
++                name = name?.trim()?.takeIf { it.isNotEmpty() && it != user.name },
++                surname = surname?.trim()?.takeIf { it.isNotEmpty() && it != user.surname },
++                phone = phone?.trim()?.takeIf { it.isNotEmpty() },
++            )
++            val profile = if (update.name != null || update.surname != null || update.phone != null) {
++                apiCall { container.authApi.updateMe(update) }
++            } else {
++                Result.success(user)
+             }
+-            apiCall { container.authApi.setInterests(InterestsResponse(_state.value.interests.toList())) }
+-                .onFailure { e -> if (firstError == null) firstError = (e as? ApiError)?.message }
++            val interests = apiCall { container.authApi.setInterests(InterestsResponse(draft.interests.toList())) }
++            val error = errorText(profile) ?: errorText(interests)
++            val preferencesSaved = error == null && withContext(Dispatchers.IO) {
++                preferences(user.id).edit()
++                    .putBoolean("notifications", draft.preferencias.notificacoes)
++                    .putBoolean("offline", draft.preferencias.modoOffline)
++                    .putBoolean("show_stamps", draft.preferencias.exibirSelos)
++                    .commit()
++            }
+             _state.value = _state.value.copy(
+                 saving = false,
+-                savedMessage = if (firstError == null) "Perfil salvo!" else null,
+-                errorMessage = firstError,
++                user = profile.getOrNull() ?: user,
++                interests = interests.getOrNull()?.categoryIds?.toSet() ?: draft.interests,
++                savedMessage = if (preferencesSaved) "Perfil e preferências salvos!" else null,
++                errorMessage = error ?: if (preferencesSaved) null else "Não foi possível salvar as preferências locais.",
+             )
+-            if (firstError == null) refreshSilently()
+-        }
+-    }
+-
+-    private fun refreshSilently() {
+-        viewModelScope.launch {
+-            apiCall { container.authApi.me() }.onSuccess { me ->
+-                _state.value = _state.value.copy(user = me)
+-            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/PerfilScreen.kt
+@@ -97,10 +97,6 @@
+ 
+     LaunchedEffect(Unit) { viewModel.refresh() }
+ 
+-    var notificacoes by rememberSaveable { mutableStateOf(true) }
+-    var modoOffline by rememberSaveable { mutableStateOf(true) }
+-    var exibirSelos by rememberSaveable { mutableStateOf(false) }
+-
+     // Campos editáveis, inicializados a partir da resposta real de /me.
+     // A API não expõe telefone em /me (PII), por isso o campo começa vazio.
+     var nomeCompleto by rememberSaveable(state.user?.name, state.user?.surname) {
+@@ -150,12 +146,12 @@
+                     onToggleInteresse = viewModel::toggleInterest
+                 )
+                 PreferenciasCard(
+-                    notificacoes = notificacoes,
+-                    onNotificacoesChange = { notificacoes = it },
+-                    modoOffline = modoOffline,
+-                    onModoOfflineChange = { modoOffline = it },
+-                    exibirSelos = exibirSelos,
+-                    onExibirSelosChange = { exibirSelos = it }
++                    notificacoes = state.preferencias.notificacoes,
++                    onNotificacoesChange = { value -> viewModel.updatePreferences { it.copy(notificacoes = value) } },
++                    modoOffline = state.preferencias.modoOffline,
++                    onModoOfflineChange = { value -> viewModel.updatePreferences { it.copy(modoOffline = value) } },
++                    exibirSelos = state.preferencias.exibirSelos,
++                    onExibirSelosChange = { value -> viewModel.updatePreferences { it.copy(exibirSelos = value) } }
+                 )
+             }
+             Spacer(Modifier.height(32.dp))
+@@ -167,7 +163,7 @@
+                     .fillMaxWidth()
+                     .padding(horizontal = 16.dp)
+                     .height(48.dp)
+-                    .clickable {
++                    .clickable(enabled = state.user != null && state.interestsLoaded && !state.loading && !state.saving) {
+                         val partes = nomeCompleto.trim().split(" ", limit = 2)
+                         val name = partes.getOrNull(0)?.takeIf { it.isNotBlank() }
+                         val surname = partes.getOrNull(1)?.takeIf { it.isNotBlank() }
