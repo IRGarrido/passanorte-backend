@@ -11,28 +11,23 @@ from sqlalchemy.orm import Session
 from services.auth.app.core.categories import get_category_lookup, validate_categories
 from services.auth.app.core.deps import get_current_user, get_db, load_user, require_role
 from services.auth.app.core.projections import publish_tourist
-from services.auth.app.models.user import TouristInterest, TouristProfile, UserRole
+from services.auth.app.models.user import TouristInterest, TouristProfile, User, UserRole
 from services.auth.app.schemas.auth_schemas import (
     InterestsResponse,
     InterestsUpdate,
-    MeResponse,
     MeUpdate,
+    OwnProfileResponse,
 )
 from shared.logging import log_event
-from shared.security import encrypt_pii
+from shared.security import decrypt_pii, encrypt_pii
 
 router = APIRouter(tags=["me"])
 logger = logging.getLogger("auth")
 require_tourist = require_role(UserRole.tourist)
 
 
-@router.get("/me", response_model=MeResponse)
-def get_me(
-    claims: dict = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> MeResponse:
-    user = load_user(db, claims)
-    return MeResponse(
+def _own_profile(user: User) -> OwnProfileResponse:
+    return OwnProfileResponse(
         id=user.id,
         role=user.role.value,
         name=user.name,
@@ -40,15 +35,24 @@ def get_me(
         email=user.email,
         country_of_origin=user.country_of_origin,
         partner_id=user.partner_id,
+        phone=decrypt_pii(user.phone_encrypted) if user.phone_encrypted else None,
     )
 
 
-@router.patch("/me", response_model=MeResponse)
+@router.get("/me", response_model=OwnProfileResponse)
+def get_me(
+    claims: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OwnProfileResponse:
+    return _own_profile(load_user(db, claims))
+
+
+@router.patch("/me", response_model=OwnProfileResponse)
 def update_me(
     payload: MeUpdate,
     claims: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> MeResponse:
+) -> OwnProfileResponse:
     user = load_user(db, claims)
     if payload.name is not None:
         user.name = payload.name
@@ -57,15 +61,7 @@ def update_me(
     if payload.phone is not None:
         user.phone_encrypted = encrypt_pii(payload.phone)
     db.commit()
-    return MeResponse(
-        id=user.id,
-        role=user.role.value,
-        name=user.name,
-        surname=user.surname,
-        email=user.email,
-        country_of_origin=user.country_of_origin,
-        partner_id=user.partner_id,
-    )
+    return _own_profile(user)
 
 
 @router.put("/me/interests", response_model=InterestsResponse)

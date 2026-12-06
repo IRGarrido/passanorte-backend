@@ -1,0 +1,642 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -1,7 +1,17 @@
++import java.net.URI
++
+ plugins {
+     alias(libs.plugins.android.application)
+     alias(libs.plugins.kotlin.compose)
+     alias(libs.plugins.kotlin.serialization)
++}
++
++fun httpsEndpoint(value: String): String {
++    val uri = URI.create(value)
++    require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
++        uri.query == null && uri.fragment == null && uri.path.orEmpty() in listOf("", "/")
++    ) { "Configure uma origem HTTPS do Kong, sem caminho, credencial ou parâmetros." }
++    return "\"$value\""
+ }
+ 
+ android {
+@@ -19,13 +29,16 @@
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+-        // Backend local via emulador: 10.0.2.2 aponta para o localhost do host.
+-        // Sobrescreva com -PapiBaseUrl=https://10.0.2.2:8443 para 10.0.2.2, ou a URL da edge.
+-        buildConfigField("String", "API_BASE_URL", "\"${properties["apiBaseUrl"] ?: "https://localhost:8443"}\"")
+     }
+ 
+     buildTypes {
++        debug {
++            val url = providers.gradleProperty("apiBaseUrl").orElse("https://localhost:8443").get()
++            buildConfigField("String", "API_BASE_URL", httpsEndpoint(url))
++        }
+         release {
++            val url = providers.gradleProperty("releaseApiBaseUrl").orNull
++            buildConfigField("String", "API_BASE_URL", url?.let(::httpsEndpoint) ?: "\"\"")
+             optimization {
+                 enable = false
+             }
+@@ -39,6 +52,21 @@
+         compose = true
+         buildConfig = true
+     }
++}
++
++val releaseApiBaseUrl = providers.gradleProperty("releaseApiBaseUrl")
++
++tasks.register("requireReleaseApiBaseUrl") {
++    val configured = releaseApiBaseUrl.isPresent
++    doLast {
++        require(configured) {
++            "Informe -PreleaseApiBaseUrl=https://<kong> para gerar a versão release."
++        }
++    }
++}
++
++tasks.matching { it.name == "preReleaseBuild" }.configureEach {
++    dependsOn("requireReleaseApiBaseUrl")
+ }
+ 
+ dependencies {
+diff --git a/app/src/main/res/xml/network_security_config.xml b/app/src/main/res/xml/network_security_config.xml
+--- a/app/src/main/res/xml/network_security_config.xml
++++ b/app/src/main/res/xml/network_security_config.xml
+@@ -1,15 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!--
+-  Ambiente de desenvolvimento: a edge local usa certificado self-assinado
+-  (CN=localhost, ver secrets/edge.crt no backend). Confiar nele explicitamente
+-  permite https://10.0.2.2:8443 no emulador. Em produção, remova a âncora
+-  edge_dev (ou troque por system anchors) — a edge pública terá CA reconhecida.
+--->
+ <network-security-config>
+     <base-config cleartextTrafficPermitted="false">
+         <trust-anchors>
+             <certificates src="system" />
+-            <certificates src="@raw/edge_dev" overridePins="true" />
+         </trust-anchors>
+     </base-config>
+ </network-security-config>
+diff --git a/app/src/debug/res/xml/network_security_config.xml b/app/src/debug/res/xml/network_security_config.xml
+new file mode 100644
+--- /dev/null
++++ b/app/src/debug/res/xml/network_security_config.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<network-security-config>
++    <base-config cleartextTrafficPermitted="false">
++        <trust-anchors>
++            <certificates src="system" />
++        </trust-anchors>
++    </base-config>
++    <debug-overrides>
++        <trust-anchors>
++            <certificates src="user" />
++        </trust-anchors>
++    </debug-overrides>
++</network-security-config>
+diff --git a/app/src/main/res/raw/edge_dev.crt b/app/src/main/res/raw/edge_dev.crt
+deleted file mode 100644
+--- a/app/src/main/res/raw/edge_dev.crt
++++ /dev/null
+@@ -1,18 +0,0 @@
+------BEGIN CERTIFICATE-----
+-MIIC1DCCAbygAwIBAgIUOI0EofadjeWtERcDkNjkbMBe2T4wDQYJKoZIhvcNAQEL
+-BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTEzMDE0NTcxM1oXDTI3MDIy
+-ODE1MDIxM1owFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEF
+-AAOCAQ8AMIIBCgKCAQEA0sG88Vj+LdcLhvF/tobTSQV3BD/IcqWyK4D0+ZKyEWrM
+-ERhh71Em5qKil0yeWsoZ5MJoSIToanzwzzykI2DojLtu2e2vTVvTnOiRaJC5xfPn
+-4zQC08h7j9vw3n8Hxypk2cZeiyKlhDi8iiF7MWooOYr1nkxB+Lx62C0W44pCC2aK
+-vkgPvHv4ZG96Q5ywW1bl4Nb2J73Pu80a9Dmi53zt44AuFJf8MoX0ELby8GPMjCRH
+-jK4ARlRYvcBHCyAhuZzooKq2yQXSYQ0c7e7DNKP1CcWnUJxP090JfmWfu7YIPOVA
+-edXMkx/WjYAHmLGKdU7tNX/tipj564hfRVVX71hARwIDAQABox4wHDAaBgNVHREE
+-EzARgglsb2NhbGhvc3SHBH8AAAEwDQYJKoZIhvcNAQELBQADggEBAKX/dIOeCv0A
+-8qNnHRSwb49+NqAYb+jJ0yursiBbIUdceRDHQP/dThWPZXLtL1d+e1VR5tXZ8/1a
+-gIj+2LxIgrMu5teDEVOffRC75TU9hGBPLSUdS8VDDL6yDHWgi6R7Sm1iuFNcrorq
+-F4uj5axqJTqdmnkpKo0l0vae2J+/zfAPt4fDMBWPe8JfwjMKUhS0irYDRmeYTW3R
+-1CnXKkuFrmIvvbYN9FjPo+IAfkv7S6j0k1jm1fY0Z0yFkcBpmyxRaividq1SOe6+
+-ft6CaUgPw790J45bPR97ozD6EHzCKqn4RwEIfFcgBr3q0Cwf1K71uWTKr/lnL2kB
+-6WkagBSQd7Y=
+------END CERTIFICATE-----
+diff --git a/app/src/main/res/xml/backup_rules.xml b/app/src/main/res/xml/backup_rules.xml
+--- a/app/src/main/res/xml/backup_rules.xml
++++ b/app/src/main/res/xml/backup_rules.xml
+@@ -1,13 +1,4 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample backup rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/guide/topics/data/autobackup
+-   for details.
+-   Note: This file is ignored for devices older than API 31
+-   See https://developer.android.com/about/versions/12/backup-restore
+--->
++<?xml version="1.0" encoding="utf-8"?>
+ <full-backup-content>
+-    <!--
+-   <include domain="sharedpref" path="."/>
+-   <exclude domain="sharedpref" path="device.xml"/>
+--->
+-</full-backup-content>
+\ No newline at end of file
++    <exclude domain="file" path="datastore/passanorte_session.preferences_pb" />
++</full-backup-content>
+diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
+--- a/app/src/main/res/xml/data_extraction_rules.xml
++++ b/app/src/main/res/xml/data_extraction_rules.xml
+@@ -1,19 +1,9 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample data extraction rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
+-   for details.
+--->
++<?xml version="1.0" encoding="utf-8"?>
+ <data-extraction-rules>
+     <cloud-backup>
+-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
+-        <include .../>
+-        <exclude .../>
+-        -->
++        <exclude domain="file" path="datastore/passanorte_session.preferences_pb" />
+     </cloud-backup>
+-    <!--
+     <device-transfer>
+-        <include .../>
+-        <exclude .../>
++        <exclude domain="file" path="datastore/passanorte_session.preferences_pb" />
+     </device-transfer>
+-    -->
+-</data-extraction-rules>
+\ No newline at end of file
++</data-extraction-rules>
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/PassaNorteApi.kt
+@@ -5,6 +5,7 @@
+ import retrofit2.http.Body
+ import retrofit2.http.DELETE
+ import retrofit2.http.GET
++import retrofit2.http.HTTP
+ import retrofit2.http.PATCH
+ import retrofit2.http.POST
+ import retrofit2.http.PUT
+@@ -21,7 +22,7 @@
+     @POST("api/v1/session/refresh")
+     suspend fun refresh(@Body body: RefreshRequest): TokenResponse
+ 
+-    @DELETE("api/v1/session")
++    @HTTP(method = "DELETE", path = "api/v1/session", hasBody = true)
+     suspend fun logout(@Body body: RefreshRequest)
+ 
+     @GET("api/v1/me")
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/TokenStore.kt b/app/src/main/java/br/edu/uea/passanorte/data/TokenStore.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/data/TokenStore.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/TokenStore.kt
+@@ -4,69 +4,55 @@
+ import androidx.datastore.preferences.core.edit
+ import androidx.datastore.preferences.core.stringPreferencesKey
+ import androidx.datastore.preferences.preferencesDataStore
++import java.util.UUID
+ import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.map
+ 
+ private val Context.passaNorteDataStore by preferencesDataStore(name = "passanorte_session")
+ 
+-/** Guarda o par de tokens + usuário básico. Sempre rotaciona o par ao renovar. */
+ class TokenStore(private val context: Context) {
+-
+     private val accessTokenKey = stringPreferencesKey("access_token")
+     private val refreshTokenKey = stringPreferencesKey("refresh_token")
+-    private val userIdKey = stringPreferencesKey("user_id")
+-    private val userNameKey = stringPreferencesKey("user_name")
+-    private val userSurnameKey = stringPreferencesKey("user_surname")
+-    private val userEmailKey = stringPreferencesKey("user_email")
+-    private val userCountryKey = stringPreferencesKey("user_country")
++    private val sessionIdKey = stringPreferencesKey("session_id")
+ 
+-    data class Session(val accessToken: String?, val refreshToken: String?)
++    data class Session(val accessToken: String?, val refreshToken: String?, val id: String?)
+ 
+-    suspend fun load(): Session = context.passaNorteDataStore.data.first().let { prefs ->
+-        Session(prefs[accessTokenKey], prefs[refreshTokenKey])
++    private val sessions = context.passaNorteDataStore.data.map { prefs ->
++        val refresh = prefs[refreshTokenKey]
++        val id = if (refresh == null) null else prefs[sessionIdKey] ?: "legacy-session"
++        Session(prefs[accessTokenKey], refresh, id)
+     }
+ 
+-    suspend fun save(tokens: TokenResponse) {
++    val sessionIds = sessions.map { it.id }
++
++    suspend fun load(): Session = sessions.first()
++
++    suspend fun start(tokens: TokenResponse) {
+         context.passaNorteDataStore.edit {
++            it.clear()
++            it[sessionIdKey] = UUID.randomUUID().toString()
+             it[accessTokenKey] = tokens.accessToken
+             it[refreshTokenKey] = tokens.refreshToken
+         }
+     }
+ 
+-    suspend fun loggedIn(): Boolean = load().refreshToken != null
++    suspend fun rotate(previous: Session, tokens: TokenResponse): Boolean {
++        var rotated = false
++        context.passaNorteDataStore.edit {
++            if (previous.refreshToken != null && it[refreshTokenKey] == previous.refreshToken) {
++                it.clear()
++                it[sessionIdKey] = checkNotNull(previous.id)
++                it[accessTokenKey] = tokens.accessToken
++                it[refreshTokenKey] = tokens.refreshToken
++                rotated = true
++            }
++        }
++        return rotated
++    }
+ 
+-    suspend fun clear() {
+-        context.passaNorteDataStore.edit { prefs ->
+-            prefs.remove(accessTokenKey)
+-            prefs.remove(refreshTokenKey)
++    suspend fun clear(previous: Session) {
++        context.passaNorteDataStore.edit {
++            if (previous.refreshToken != null && it[refreshTokenKey] == previous.refreshToken) it.clear()
+         }
+     }
+-
+-    suspend fun saveUser(me: MeResponse) {
+-        context.passaNorteDataStore.edit {
+-            it[userIdKey] = me.id
+-            it[userNameKey] = me.name
+-            it[userSurnameKey] = me.surname
+-            it[userEmailKey] = me.email
+-            it[userCountryKey] = me.countryOfOrigin
+-        }
+-    }
+-
+-    data class CachedUser(
+-        val id: String,
+-        val name: String,
+-        val surname: String,
+-        val email: String,
+-        val countryOfOrigin: String,
+-    )
+-
+-    suspend fun cachedUser(): CachedUser? = context.passaNorteDataStore.data.first().let { p ->
+-        val id = p[userIdKey] ?: return@let null
+-        CachedUser(
+-            id = id,
+-            name = p[userNameKey] ?: "",
+-            surname = p[userSurnameKey] ?: "",
+-            email = p[userEmailKey] ?: "",
+-            countryOfOrigin = p[userCountryKey] ?: "",
+-        )
+-    }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/AppContainer.kt
+@@ -12,6 +12,12 @@
+     val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/') + "/"
+ 
+     val tokenStore: TokenStore = TokenStore(context.applicationContext)
++
++    internal val publicAuthApi: AuthApi by lazy {
++        val client = NetworkModule.bareClient().newBuilder().retryOnConnectionFailure(false).build()
++        NetworkModule.retrofit(baseUrl, client).create(AuthApi::class.java)
++    }
++    internal val sessionMutex = kotlinx.coroutines.sync.Mutex()
+ 
+     private val sessionClient: okhttp3.OkHttpClient by lazy {
+         NetworkModule.bareClient().newBuilder()
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt b/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
+@@ -1,7 +1,8 @@
+ package br.edu.uea.passanorte.data
+ 
+ import kotlinx.coroutines.runBlocking
+-import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import java.io.IOException
+ import kotlinx.serialization.json.Json
+ import okhttp3.Interceptor
+ import okhttp3.MediaType.Companion.toMediaType
+@@ -100,65 +101,56 @@
+  */
+ class SessionInterceptor(private val container: AppContainer) : Interceptor {
+ 
+-    private val refreshMutex = Mutex()
++    override fun intercept(chain: Interceptor.Chain): Response {
++        val request = chain.request()
++        val original = runBlocking { container.tokenStore.load() }
++        val token = original.accessToken ?: return verifySession(chain.proceed(request), original)
+ 
+-    override fun intercept(chain: Interceptor.Chain): Response {
+-        var request = chain.request()
++        val authenticated = request.newBuilder().header("Authorization", "Bearer $token").build()
++        val response = chain.proceed(authenticated)
++        if (response.code != 401) return verifySession(response, original)
+ 
+-        val staleRequest = request.header("X-Stale-Token") != null
+-        if (staleRequest) {
+-            // Chamadas de refresh/login nunca devem levar o bearer antigo.
+-            request = request.newBuilder().removeHeader("X-Stale-Token").build()
+-            return chain.proceed(request)
++        val renewed = try {
++            runBlocking {
++                container.sessionMutex.withLock {
++                    val current = container.tokenStore.load()
++                    when {
++                        current.id != original.id -> null
++                        current.accessToken != token -> current.accessToken
++                        else -> refresh(current)
++                    }
++                }
++            }
++        } catch (e: Exception) {
++            response.close()
++            if (e is IOException) throw e
++            throw IOException("Falha ao renovar a sessão.", e)
+         }
+ 
+-        val token = runBlocking { container.tokenStore.load().accessToken }
+-        if (token != null) {
+-            request = request.newBuilder().header("Authorization", "Bearer $token").build()
+-        }
+-
+-        val response = chain.proceed(request)
+-        if (response.code != 401 || token == null) return response
+-
++        if (renewed == null) return verifySession(response, original)
+         response.close()
+-
+-        val newToken = runBlocking {
+-            refreshMutex.lock()
+-            try {
+-                // Outra coroutine pode já ter renovado enquanto esperava a mutex.
+-                val current = container.tokenStore.load()
+-                if (current.accessToken != null && current.accessToken != token) {
+-                    current.accessToken
+-                } else {
+-                    doRefresh(current.refreshToken)
+-                }
+-            } finally {
+-                refreshMutex.unlock()
+-            }
+-        }
+-
+-        if (newToken == null) {
+-            throw HttpException(retrofit2.Response.error<Unit>(401, okhttp3.ResponseBody.create(null, "")))
+-        }
+-
+-        val retry = request.newBuilder().header("Authorization", "Bearer $newToken").build()
+-        return chain.proceed(retry)
++        val retry = authenticated.newBuilder().header("Authorization", "Bearer $renewed").build()
++        return verifySession(chain.proceed(retry), original)
+     }
+ 
+-    /** Chamada dentro da mutex. Retorna o novo access token ou null (sessão limpa). */
+-    private fun doRefresh(refreshToken: String?): String? {
+-        val rt = refreshToken ?: return null
++    private fun verifySession(response: Response, original: TokenStore.Session): Response {
++        if (runBlocking { container.tokenStore.load().id } == original.id) return response
++        response.close()
++        throw IOException("A sessão mudou durante a requisição.")
++    }
++
++    private suspend fun refresh(current: TokenStore.Session): String? {
++        val token = current.refreshToken ?: return null
+         return try {
+-            val api = NetworkModule.retrofit(
+-                container.baseUrl, NetworkModule.bareClient(),
+-            ).create(AuthApi::class.java)
+-            val refreshed = runBlocking { api.refresh(RefreshRequest(refreshToken)) }
+-            runBlocking { container.tokenStore.save(refreshed) }
+-            refreshed.accessToken
+-        } catch (_: Exception) {
+-            // refresh inválido (p. ex. família revogada por replay): derruba a sessão
+-            runBlocking { container.tokenStore.clear() }
+-            null
++            val renewed = container.publicAuthApi.refresh(RefreshRequest(token))
++            renewed.accessToken.takeIf { container.tokenStore.rotate(current, renewed) }
++        } catch (e: HttpException) {
++            if (e.code() == 401 || e.code() == 403) {
++                container.tokenStore.clear(current)
++                null
++            } else {
++                throw IOException("Servidor indisponível para renovar a sessão.", e)
++            }
+         }
+     }
+ }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+@@ -11,6 +11,8 @@
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.withLock
++import br.edu.uea.passanorte.data.RefreshRequest
+ 
+ /** Estado de autenticação compartilhado por Login e Cadastro. */
+ sealed interface AuthState {
+@@ -31,10 +33,9 @@
+         if (_state.value is AuthState.Loading) return
+         _state.value = AuthState.Loading
+         viewModelScope.launch {
+-            apiCall { container.authApi.login(LoginRequest(email = identifier.trim(), password = password)) }
++            apiCall { container.publicAuthApi.login(LoginRequest(email = identifier.trim(), password = password)) }
+                 .onSuccess { tokens ->
+-                    container.tokenStore.save(tokens)
+-                    apiCall { container.authApi.me() }.onSuccess { container.tokenStore.saveUser(it) }
++                    container.tokenStore.start(tokens)
+                     _state.value = AuthState.Authenticated
+                     onSuccess()
+                 }
+@@ -68,7 +69,7 @@
+         _state.value = AuthState.Loading
+         viewModelScope.launch {
+             apiCall {
+-                container.authApi.registerTourist(
++                container.publicAuthApi.registerTourist(
+                     TouristCreate(
+                         name = name.trim(),
+                         surname = surname.trim(),
+@@ -85,12 +86,11 @@
+                     ),
+                 )
+             }
+-                .onSuccess { user ->
++                .onSuccess {
+                     // Cadastro já retorna MeResponse; logar para emitir o par de tokens.
+-                    apiCall { container.authApi.login(LoginRequest(email = email.trim(), password = password)) }
++                    apiCall { container.publicAuthApi.login(LoginRequest(email = email.trim(), password = password)) }
+                         .onSuccess { tokens ->
+-                            container.tokenStore.save(tokens)
+-                            container.tokenStore.saveUser(user)
++                            container.tokenStore.start(tokens)
+                             _state.value = AuthState.Authenticated
+                             onSuccess()
+                         }
+@@ -102,11 +102,16 @@
+ 
+     fun logout(onDone: () -> Unit) {
+         viewModelScope.launch {
+-            val refresh = container.tokenStore.load().refreshToken
+-            if (refresh != null) {
+-                apiCall { container.authApi.logout(br.edu.uea.passanorte.data.RefreshRequest(refresh)) }
++            container.sessionMutex.withLock {
++                val session = container.tokenStore.load()
++                try {
++                    session.refreshToken?.let { token ->
++                        apiCall { container.publicAuthApi.logout(RefreshRequest(token)) }
++                    }
++                } finally {
++                    container.tokenStore.clear(session)
++                }
+             }
+-            container.tokenStore.clear()
+             _state.value = AuthState.Idle
+             onDone()
+         }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+@@ -83,7 +83,7 @@
+                             phone = if (phoneOk) phone!!.trim() else null,
+                         ),
+                     )
+-                }.onSuccess { user -> container.tokenStore.saveUser(user) }
++                }
+                     .onFailure { e -> firstError = (e as? ApiError)?.message }
+             }
+             apiCall { container.authApi.setInterests(InterestsResponse(_state.value.interests.toList())) }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/ApiCall.kt b/app/src/main/java/br/edu/uea/passanorte/ui/ApiCall.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/ApiCall.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/ApiCall.kt
+@@ -1,6 +1,6 @@
+ package br.edu.uea.passanorte.ui
+ 
+-import br.edu.uea.passanorte.data.ApiError
++import kotlinx.coroutines.CancellationException
+ import retrofit2.HttpException
+ import java.io.IOException
+ 
+@@ -9,6 +9,8 @@
+ /** executa a chamada e normaliza exceções em Result. */
+ suspend fun <T> apiCall(block: suspend () -> T): Result<T> = try {
+     Result.success(block())
++} catch (e: CancellationException) {
++    throw e
+ } catch (e: HttpException) {
+     Result.failure(ApiError.from(e))
+ } catch (e: IOException) {
+diff --git a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/MainActivity.kt
+@@ -5,11 +5,10 @@
+ import androidx.activity.compose.setContent
+ import androidx.activity.enableEdgeToEdge
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
++import androidx.compose.runtime.key
++import androidx.compose.ui.platform.LocalContext
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.navigation.NavHostController
+ import androidx.navigation.NavType
+ import androidx.navigation.compose.NavHost
+@@ -59,26 +58,24 @@
+ }
+ 
+ @Composable
+-fun PassaNorteApp(navController: NavHostController = rememberNavController()) {
+-    // Sessão persistida (JWT no DataStore): abre direto na Home se válido.
+-    val container = (navController.context.applicationContext as PassaNorteApplication).container
+-    var startDestination by remember { mutableStateOf<String?>(null) }
++fun PassaNorteApp() {
++    val container = (LocalContext.current.applicationContext as PassaNorteApplication).container
++    val sessionId by container.tokenStore.sessionIds.collectAsStateWithLifecycle(initialValue = "")
++    if (sessionId == "") return
+ 
+-    LaunchedEffect(Unit) {
+-        val loggedIn = container.tokenStore.loggedIn()
+-        if (loggedIn) {
+-            // valida silenciosamente (refresh acontece no interceptor em 401)
+-            container.authApi.me()
+-        }
+-        startDestination = if (container.tokenStore.loggedIn()) Routes.HOME else Routes.LOGIN
++    key(sessionId) {
++        PassaNorteNavigation(
++            navController = rememberNavController(),
++            destination = if (sessionId == null) Routes.LOGIN else Routes.HOME,
++        )
+     }
++}
+ 
+-    val dest = startDestination
+-    if (dest == null) return // splash mínimo enquanto restaura a sessão
+-
++@Composable
++private fun PassaNorteNavigation(navController: NavHostController, destination: String) {
+     NavHost(
+         navController = navController,
+-        startDestination = dest
++        startDestination = destination
+     ) {
+         composable(Routes.LOGIN) { LoginScreen(navController) }
+         composable(Routes.CADASTRO) { CadastroScreen(navController) }
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -54,7 +54,6 @@
+ ### Configuração da edge
+ 
+ - Base URL default: `https://localhost:8443` com o cert dev (CN=localhost). No emulador, use `adb reverse tcp:8443 tcp:8443` para mapear o localhost do emulador ao do host (ou `-PapiBaseUrl=https://10.0.2.2:8443` + cert com SAN compatível).
+-- O certificado dev self-assinado do Kong (`edge.crt` do backend) é confiável via `res/xml/network_security_config.xml` (`res/raw/edge_dev.crt`). Para release, remova essa âncora e use a CA pública da edge.
+ - Permissões: `INTERNET` + localização fina/coarse (pedida no fluxo de check-in).
+ 
+ ### Gaps do backend (refletidos honestamente na UI)
+@@ -67,7 +66,7 @@
+ 
+ 1. Suba o backend (backend README): `docker compose up -d --wait` + profile do chatbot se quiser o Guia IA.
+ 2. Gere um usuário no Swagger (`https://localhost:8443/docs/auth`) ou cadastre pelo app.
+-3. No Android Studio/CLI: `./gradlew installDebug` com um emulador apontando para `10.0.2.2`.
++3. No Android Studio/CLI: `./gradlew installDebug` com o emulador configurado conforme a seção HTTPS abaixo.
+ 
+ > Antes as telas eram um protótipo de UI estática; agora os dados vêm dos serviços (ver tabela acima).
+ 
+@@ -87,4 +86,15 @@
+ 
+ - **Verde primário** `#006948` (ações) e **mint** `#85F8C4` (selo "Turismo Sustentável Oficial")
+ - **Fundo claro** `#F8F9FF` com azul suave em campos (`#EFF4FF`)
+-- Tipografia e ícones Material (Material Icons Extended)
+\ No newline at end of file
++- Tipografia e ícones Material (Material Icons Extended)
++
++### Configuração HTTPS e sessão (Android 1)
++
++O build debug usa https://localhost:8443 por padrão. Com ADB, execute
++adb reverse tcp:8443 tcp:8443 no dispositivo alvo. Instale o certificado público
++do Kong como credencial de usuário no Android. A variante debug aceita essa CA.
++A variante release usa somente as CAs do sistema e exige
++-PreleaseApiBaseUrl=https://<origem-do-kong> para gerar o pacote.
++Use -PapiBaseUrl=https://<origem-do-kong> para substituir a URL do debug.
++A URL deve corresponder ao SAN do certificado. A sessão fica fora do backup
++e da transferência de dados entre dispositivos.
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+@@ -127,5 +127,5 @@
+     fun refreshSession() {
+         viewModelScope.launch {
+-            apiCall { container.authApi.me() }.onSuccess { container.tokenStore.saveUser(it) }
++            apiCall { container.authApi.me() }
+         }
+     }

@@ -1,0 +1,476 @@
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/AuthViewModel.kt
+@@ -63,6 +63,7 @@
+         cpf: String?,
+         passport: String?,
+         categoryIds: List<String>,
++        acceptedPolicies: Boolean,
+         onSuccess: () -> Unit,
+     ) {
+         if (_state.value is AuthState.Loading) return
+@@ -86,8 +87,8 @@
+                         cpf = digits(doc),
+                         passport = pssprt,
+                         consentVersion = "1",
+-                        acceptTerms = true,
+-                        acceptPrivacy = true,
++                        acceptTerms = acceptedPolicies,
++                        acceptPrivacy = acceptedPolicies,
+                         categoryIds = categoryIds,
+                     ),
+                 )
+@@ -96,7 +97,28 @@
+                     _state.value = AuthState.Idle
+                     onSuccess()
+                 }
+-                .onFailure { e -> _state.value = AuthState.Failed(failCode(e), message(e)) }
++                .onFailure { e ->
++                    val feedback = when (failCode(e)) {
++                        "validation_error" -> (e as? ApiError)?.invalidFields.orEmpty().mapNotNull { field ->
++                            when (field) {
++                                "name", "surname" -> "nome"
++                                "email" -> "e-mail"
++                                "password" -> "senha"
++                                "phone" -> "telefone"
++                                "country_of_origin" -> "país"
++                                "cpf", "passport", "body" -> "documento"
++                                "consent_version", "accept_terms", "accept_privacy" -> "aceites"
++                                "category_ids" -> "interesses"
++                                else -> null
++                            }
++                        }.distinct().joinToString(", ").let { fields ->
++                            if (fields.isEmpty()) "Confira os dados do cadastro." else "Confira os campos: $fields."
++                        }
++                        "duplicate_identity" -> "E-mail ou documento já cadastrado. Se a conta é sua, faça login."
++                        else -> message(e)
++                    }
++                    _state.value = AuthState.Failed(failCode(e), feedback)
++                }
+         }
+     }
+ 
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/CadastroScreen.kt
+@@ -904,6 +904,7 @@
+                             cpf = cpf.cpfDigitsOnly().takeIf { usarCpf && it.length == 11 },
+                             passport = passaporte.trim().takeIf { !usarCpf },
+                             categoryIds = interessesSelecionados.toList(),
++                            acceptedPolicies = termosAceitos,
+                             onSuccess = {
+                                 navController.navigate(Routes.LOGIN) {
+                                     popUpTo(Routes.LOGIN) { inclusive = true }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt b/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/data/NetworkModule.kt
+@@ -4,6 +4,10 @@
+ import kotlinx.coroutines.sync.withLock
+ import java.io.IOException
+ import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonArray
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.contentOrNull
+ import okhttp3.Interceptor
+ import okhttp3.MediaType.Companion.toMediaType
+ import okhttp3.OkHttpClient
+@@ -18,6 +22,7 @@
+     val code: String,
+     override val message: String,
+     val httpStatus: Int,
++    val invalidFields: List<String> = emptyList(),
+ ) : Exception(message) {
+     companion object {
+         private val json = Json { ignoreUnknownKeys = true }
+@@ -29,7 +34,9 @@
+          */
+         fun from(e: HttpException): ApiError {
+             val bodyText = e.response()?.errorBody()?.string()
+-            val (code, message) = parse(bodyText)
++            val parsed = parse(bodyText)
++            val code = parsed?.error?.code ?: parsed?.message?.let { "unauthorized" }
++            val message = parsed?.error?.message ?: parsed?.message
+             return ApiError(
+                 code = code ?: if (e.code() == 401) "unauthorized" else "internal_error",
+                 message = message ?: when (e.code()) {
+@@ -46,27 +53,19 @@
+                     else -> "Falha na requisição (${e.code()})."
+                 },
+                 httpStatus = e.code(),
++                invalidFields = (parsed?.error?.details?.get("fields") as? JsonArray).orEmpty().mapNotNull {
++                    val path = (it as? JsonObject)?.get("loc") as? JsonArray
++                    (path?.lastOrNull { part -> part is JsonPrimitive && part.isString } as? JsonPrimitive)?.contentOrNull
++                },
+             )
+         }
+ 
+         fun from(@Suppress("UNUSED_PARAMETER") e: Throwable? = null): ApiError =
+             ApiError("network", "Sem conexão com o servidor. Verifique sua internet.", 0)
+ 
+-        private fun parse(body: String?): Pair<String?, String?> {
+-            if (body.isNullOrBlank()) return null to null
+-            return try {
+-                val parsed = json.decodeFromString(AppErrorEnvelope.serializer(), body)
+-                val err = parsed.error
+-                val gatewayMessage = parsed.message
+-                when {
+-                    err != null -> err.code to err.message
+-                    gatewayMessage != null -> "unauthorized" to gatewayMessage
+-                    else -> null to null
+-                }
+-            } catch (_: Exception) {
+-                null to null
+-            }
+-        }
++        private fun parse(body: String?): AppErrorEnvelope? =
++            body?.let { runCatching { json.decodeFromString(AppErrorEnvelope.serializer(), it) }.getOrNull() }
++
+     }
+ }
+ 
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/PerfilViewModel.kt
+@@ -53,7 +53,7 @@
+                 routesCompleted = enrollmentsR.getOrNull()?.items?.count { it.status == "completed" }
+                     ?: _state.value.routesCompleted,
+                 balance = balanceR.getOrNull()?.balance ?: _state.value.balance,
+-                errorMessage = errorText(meR),
++                errorMessage = errorText(meR) ?: errorText(interestsR) ?: errorText(categoriesR),
+             )
+         }
+     }
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/viewmodels/HomeViewModel.kt
+@@ -15,6 +15,9 @@
+ import kotlin.math.cos
+ import kotlin.math.sin
+ import kotlin.math.sqrt
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.withTimeoutOrNull
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.launch
+@@ -22,6 +25,7 @@
+ data class HomeUiState(
+     val loading: Boolean = false,
+     val errorMessage: String? = null,
++    val loadingSpots: Boolean = true,
+     val spots: List<TouristSpot> = emptyList(),
+     val categories: List<CategoryOut> = emptyList(),
+     val events: List<EventOut> = emptyList(),
+@@ -40,20 +44,13 @@
+     private val _state = MutableStateFlow(HomeUiState())
+     val state: StateFlow<HomeUiState> = _state
+ 
++    private var spotsJob: Job? = null
++
+     fun refresh() {
++        reloadSpots()
+         if (_state.value.loading) return
+         _state.value = _state.value.copy(loading = true, errorMessage = null)
+         viewModelScope.launch {
+-            val s = _state.value
+-            val position = GpsLocator.current(getApplication())
+-            val spots = apiCall {
+-                container.catalogApi.spots(
+-                    query = s.query.takeIf { it.isNotBlank() },
+-                    categoryId = s.selectedCategoryId,
+-                    lat = position?.latitude,
+-                    lng = position?.longitude,
+-                )
+-            }
+             val categories = apiCall { container.catalogApi.categories() }
+             val events = apiCall { container.catalogApi.events() }
+             val balance = apiCall { container.benefitsApi.balance() }
+@@ -61,21 +58,12 @@
+             val enrollments = apiCall { container.gamificationApi.enrollments() }
+             _state.value = _state.value.copy(
+                 loading = false,
+-                spots = spots.getOrNull()?.items ?: _state.value.spots,
+                 categories = categories.getOrNull()?.items ?: _state.value.categories,
+                 events = events.getOrNull()?.items ?: _state.value.events,
+                 balance = balance.getOrNull() ?: _state.value.balance,
+                 stampCount = visits.getOrNull()?.items?.size ?: _state.value.stampCount,
+                 routesCompleted = enrollments.getOrNull()?.items?.count { it.status == "completed" }
+                     ?: _state.value.routesCompleted,
+-                errorMessage = errorText(spots) ?: errorText(events),
+-                distances = spots.getOrNull()?.items?.let { list ->
+-                    position?.let { pos ->
+-                        list.associate { spot ->
+-                            spot.id to formatDistance(haversine(pos.latitude, pos.longitude, spot.latitude, spot.longitude))
+-                        }
+-                    }.orEmpty()
+-                }.orEmpty(),
+             )
+         }
+     }
+@@ -97,10 +85,7 @@
+ 
+     fun onQueryChange(value: String) {
+         _state.value = _state.value.copy(query = value)
+-        viewModelScope.launch {
+-            kotlinx.coroutines.delay(300) // debounce da busca incremental
+-            if (_state.value.query == value) reloadSpots()
+-        }
++        reloadSpots(debounce = true)
+     }
+ 
+     fun onSelectCategory(categoryId: String?) {
+@@ -108,19 +93,37 @@
+         reloadSpots()
+     }
+ 
+-    private fun reloadSpots() {
+-        viewModelScope.launch {
++    fun reloadSpots(debounce: Boolean = false) {
++        spotsJob?.cancel()
++        _state.value = _state.value.copy(loadingSpots = true, errorMessage = null)
++        spotsJob = viewModelScope.launch {
++            if (debounce) delay(300)
+             val s = _state.value
+-            apiCall {
++            val position = apiCall {
++                withTimeoutOrNull(2_000) { GpsLocator.current(getApplication()) }
++            }.getOrNull()
++            val result = apiCall {
+                 container.catalogApi.spots(
+-                    query = s.query.takeIf { it.isNotBlank() },
++                    query = s.query.trim().takeIf { it.isNotEmpty() },
+                     categoryId = s.selectedCategoryId,
++                    lat = position?.latitude,
++                    lng = position?.longitude,
+                 )
+-            }.onSuccess { result ->
+-                _state.value = _state.value.copy(spots = result.items, errorMessage = null)
+-            }.onFailure { e ->
+-                _state.value = _state.value.copy(errorMessage = (e as? ApiError)?.message)
+             }
++            val spots = result.getOrNull()?.items
++            val distances = if (spots != null && position != null) {
++                spots.associate { spot ->
++                    spot.id to formatDistance(haversine(position.latitude, position.longitude, spot.latitude, spot.longitude))
++                }
++            } else {
++                emptyMap()
++            }
++            _state.value = _state.value.copy(
++                loadingSpots = false,
++                spots = spots.orEmpty(),
++                distances = distances,
++                errorMessage = errorText(result),
++            )
+         }
+     }
+ 
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/HomeScreen.kt
+@@ -1,5 +1,8 @@
+ package br.edu.uea.passanorte.ui.screens
+ 
++import android.Manifest
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.border
+@@ -41,6 +44,7 @@
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -213,6 +217,9 @@
+     val viewModel: HomeViewModel = viewModel()
+     val state by viewModel.state.collectAsStateWithLifecycle()
+ 
++    val requestLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
++        viewModel.reloadSpots()
++    }
+     LaunchedEffect(Unit) { viewModel.refresh() }
+ 
+     var filtroSelecionado by rememberSaveable { mutableStateOf(0) }
+@@ -240,15 +247,16 @@
+             }
+             EventCard(state.events.firstOrNull())
+             SectionHeader()
+-            val homeError = state.errorMessage
+-            if (homeError != null && state.spots.isEmpty()) {
+-                Text(
+-                    text = homeError,
+-                    fontSize = 13.sp,
+-                    color = Color(0xFF93000A),
+-                    modifier = Modifier.padding(horizontal = 16.dp)
+-                )
+-                Spacer(Modifier.height(8.dp))
++            TextButton(onClick = { requestLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) {
++                Text("Usar minha localização")
++            }
++            when {
++                state.loadingSpots -> Text("Carregando pontos…", modifier = Modifier.padding(horizontal = 16.dp))
++                state.errorMessage != null -> {
++                    Text(state.errorMessage.orEmpty(), modifier = Modifier.padding(horizontal = 16.dp))
++                    TextButton(onClick = { viewModel.reloadSpots() }) { Text("Tentar novamente") }
++                }
++                state.spots.isEmpty() -> Text("Nenhum ponto encontrado.", modifier = Modifier.padding(horizontal = 16.dp))
+             }
+             Column(
+                 modifier = Modifier.padding(horizontal = 16.dp),
+diff --git a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+--- a/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
++++ b/app/src/main/java/br/edu/uea/passanorte/ui/screens/DetalhePontoScreen.kt
+@@ -34,6 +34,7 @@
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -42,6 +43,7 @@
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalUriHandler
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+@@ -153,13 +155,16 @@
+                     .background(AppBackground),
+                 contentAlignment = Alignment.Center
+             ) {
+-                Text(
+-                    text = state.errorMessage ?: "Não foi possível carregar este ponto.",
+-                    fontSize = 13.sp,
+-                    color = ErrorRed,
+-                    textAlign = TextAlign.Center,
+-                    modifier = Modifier.padding(horizontal = 16.dp)
+-                )
++                Column(horizontalAlignment = Alignment.CenterHorizontally) {
++                    Text(
++                        text = state.errorMessage ?: "Não foi possível carregar este ponto.",
++                        fontSize = 13.sp,
++                        color = ErrorRed,
++                        textAlign = TextAlign.Center,
++                        modifier = Modifier.padding(horizontal = 16.dp)
++                    )
++                    TextButton(onClick = { viewModel.load(spotId) }) { Text("Tentar novamente") }
++                }
+             }
+         else -> {
+             val spot = state.spot ?: return
+@@ -183,7 +188,7 @@
+                     TitleBlock(spot)
+                     CheckinCard { navController.navigate(Routes.checkin(spot.id)) }
+                     HorariosCard(spot)
+-                    ComoChegarSection()
++                    ComoChegarSection(spot.mapsUrl)
+                     HistoriaSection(spot.description)
+                     EventosSection(spot.events)
+                     Spacer(Modifier.height(16.dp))
+@@ -603,91 +608,14 @@
+ }
+ 
+ @Composable
+-private fun ComoChegarSection() {
+-    Column(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(horizontal = 16.dp, vertical = 16.dp),
+-        verticalArrangement = Arrangement.spacedBy(8.dp)
+-    ) {
+-        Row(
+-            modifier = Modifier.fillMaxWidth(),
+-            horizontalArrangement = Arrangement.SpaceBetween,
+-            verticalAlignment = Alignment.CenterVertically
+-        ) {
+-            Row(verticalAlignment = Alignment.CenterVertically) {
+-                Icon(
+-                    Icons.Rounded.Navigation,
+-                    contentDescription = null,
+-                    tint = NavyText,
+-                    modifier = Modifier.size(17.dp)
+-                )
+-                Spacer(Modifier.width(6.dp))
+-                Text(
+-                    text = "Como Chegar (Atalhos Rápidos)",
+-                    fontSize = 16.sp,
+-                    fontWeight = FontWeight.Bold,
+-                    lineHeight = 24.sp,
+-                    letterSpacing = 0.15.sp,
+-                    color = NavyText
+-                )
+-            }
+-            Text(
+-                text = "Ao vivo",
+-                fontSize = 11.sp,
+-                letterSpacing = 0.5.sp,
+-                color = BodyText
+-            )
+-        }
+-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+-            TransportCard(icon = { Icon(Icons.Rounded.Navigation, null, tint = BlueLink, modifier = Modifier.size(17.dp)) }, nome = "Maps", detalhe = "1,2 km • 5m", modifier = Modifier.weight(1f))
+-            TransportCard(icon = { Text("🚗", fontSize = 17.sp) }, nome = "Uber", detalhe = "~R$ 14 (4m)", modifier = Modifier.weight(1f))
+-            TransportCard(icon = { Text("🚕", fontSize = 17.sp) }, nome = "99 Pop", detalhe = "~R$ 12 (Perto)", modifier = Modifier.weight(1f))
+-        }
+-    }
+-}
+-
+-@Composable
+-private fun TransportCard(
+-    icon: @Composable () -> Unit,
+-    nome: String,
+-    detalhe: String,
+-    modifier: Modifier = Modifier
+-) {
+-    Surface(
+-        shape = RoundedCornerShape(32.dp),
+-        color = Color.White,
+-        shadowElevation = 1.dp,
+-        modifier = modifier
+-    ) {
+-        Column(
+-            horizontalAlignment = Alignment.CenterHorizontally,
+-            modifier = Modifier.padding(12.dp)
+-        ) {
+-            Surface(
+-                shape = CircleShape,
+-                color = DividerBlue,
+-                modifier = Modifier.size(40.dp),
+-            ) {
+-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+-                icon()
+-            }
+-            }
+-            Spacer(Modifier.height(8.dp))
+-            Text(
+-                text = nome,
+-                fontSize = 13.sp,
+-                fontWeight = FontWeight.Bold,
+-                lineHeight = 16.sp,
+-                color = NavyText
+-            )
+-            Text(
+-                text = detalhe,
+-                fontSize = 11.sp,
+-                lineHeight = 16.sp,
+-                color = BodyText
+-            )
+-        }
++private fun ComoChegarSection(mapsUrl: String) {
++    val handler = LocalUriHandler.current
++    var failed by rememberSaveable { mutableStateOf(false) }
++    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
++        TextButton(onClick = { failed = runCatching { handler.openUri(mapsUrl) }.isFailure }) {
++            Text("Abrir no mapa")
++        }
++        if (failed) Text("Não foi possível abrir o mapa.")
+     }
+ }
+ 
