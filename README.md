@@ -1,109 +1,125 @@
 # PassaNorte Backend
 
-Backend de turismo gamificado de Manaus. Turistas exploram pontos e rotas, registram visitas, acumulam **guaranás** e resgatam cupons em estabelecimentos parceiros. Administradores gerenciam o catálogo e indicadores; fornecedores validam cupons do próprio parceiro.
+Backend distribuído de turismo gamificado em Manaus. Turistas exploram pontos, eventos e rotas, registram visitas, acumulam **guaranás** e resgatam cupons de parceiros. Administradores mantêm o catálogo e consultam indicadores; fornecedores validam cupons. Este repositório contém as APIs e a infraestrutura local, não os clientes Web e Android.
 
-O núcleo funcional das **sprints S1–S6 está implementado**, sem depender do chatbot. A homologação ainda inclui envio real FCM, integração dos clientes React/Android e desempenho: o p95 local com 50 clientes foi de 1.177 ms, acima da meta de 500 ms. Consulte as [evidências da S6](docs/implementation/S6_BACKEND.md). Os clientes não fazem parte deste repositório.
+## Visão de sistema distribuído
 
-## Funcionalidades
-
-- Cadastro com consentimento, perfil, interesses e autenticação JWT com papéis de turista, administrador e fornecedor.
-- Catálogo de categorias, pontos, horários, eventos e rotas; cidade e fuso configuráveis.
-- Check-in por proximidade e horário, progresso de rotas e crédito idempotente de guaranás, sem persistir o GPS do turista.
-- Saldo, resgate transacional com estoque, código/QR e validação única de cupons por parceiro.
-- Inbox, notificações por interesse, opt-out e push FCM com retry e reprocessamento auditado.
-- Indicadores por período, ranking, heatmap e distribuições de turistas distintos por país e interesses.
-
-[S6 — notificações, push FCM e analytics: operação, testes e pendências de aceite](docs/implementation/S6_BACKEND.md)
-
-## Primeiro uso local
-
-Pré-requisitos: **Git, uv e Docker com Compose v2**. No Windows, inicie o Docker Desktop com contêineres Linux. Após clonar o repositório, execute na raiz:
-
-```powershell
-Copy-Item .env.example .env
-uv sync --frozen
-uv run --frozen python scripts/bootstrap.py
+```mermaid
+flowchart LR
+  Cliente[Web / Android] -->|HTTPS :8443| Kong
+  Kong --> Auth & Catalog & Gamification & Benefits & Insights & Notifications
+  Auth & Catalog & Gamification & Benefits & Insights & Notifications --> DB[(PostgreSQL: schemas por domínio)]
+  Auth & Catalog & Gamification & Benefits & Insights & Notifications <--> MQ[(RabbitMQ)]
+  Notifications -. push opcional .-> FCM
 ```
 
-Em Linux/macOS, use `cp .env.example .env`. Preserve um `.env` existente. O bootstrap gera segredos, constrói as imagens, provisiona banco e permissões, aplica migrations, cria o administrador e verifica a API via Kong. Firebase e Supabase são opcionais para o uso local.
+O sistema usa Python 3.11, FastAPI, SQLAlchemy, Alembic, PostgreSQL 16 com pgvector, RabbitMQ e Kong. As APIs são processos separados. No Compose, há **uma instância PostgreSQL** com schemas, owners e credenciais de migração/execução separados por domínio; não há bancos físicos independentes. A validação de visitas integra Gamification. Chatbot é um serviço opcional do perfil Compose `chatbot`.
 
-1. Abra [Swagger do Auth](https://localhost:8443/docs/auth) e confie no certificado local de desenvolvimento.
-2. Execute `POST /api/v1/session` com `admin@example.com` e a senha do arquivo `secrets/admin-password`.
-3. Use o `access_token` em **Authorize**. Para testar saldo, visitas e resgates, cadastre um turista em `POST /api/v1/tourists` e entre com essa conta.
-4. Acesse os demais contratos em `/docs/{serviço}` e `/openapi/{serviço}.json`, usando os nomes da tabela de serviços abaixo. Swagger fica disponível somente em desenvolvimento.
+| Serviço | Porta interna | Responsabilidade |
+| --- | ---: | --- |
+| `auth` | 8001 | Identidade, sessões, perfis, interesses e contas do painel |
+| `catalog` | 8002 | Categorias, pontos, horários, eventos e rotas |
+| `gamification` | 8004 | Check-in, progresso e coordenação de recompensas |
+| `insights` | 8005 | Projeções e indicadores administrativos |
+| `notifications` | 8006 | Inbox, preferências, dispositivos e push |
+| `benefits` | 8008 | Parceiros, ledger, cupons e validação |
+| `chatbot` | 8007 | Conversas e índice RAG; opcional |
 
-### Configuração e operação
+### Comunicação, consistência e falhas
 
-O `.env` controla a interpolação do Compose; as variáveis repassadas aos contêineres estão declaradas em [compose.yaml](compose.yaml).
+- **Borda:** apenas Kong publica a porta local 8443. Ele termina HTTPS, roteia APIs, verifica JWT em rotas protegidas e aplica CORS, limite por IP e `X-Request-Id`. Cada serviço aplica autorização por papel. Chamadas HTTP internas são autenticadas; `/internal/*` não é exposto pelo gateway.
+- **Eventos:** produtores gravam a outbox na transação de negócio. Um relay publica no exchange topic durável do RabbitMQ e remove o evento depois da confirmação. Consumidores transacionais registram o ID na inbox com seus efeitos, deduplicando reentregas. Falhas podem gerar retry e fila de mensagens mortas. Projeções e notificações podem ficar temporariamente atrasadas.
+- **Economia:** Benefits mantém ledger, saldo e resgates transacionais. Resgates exigem `Idempotency-Key`. A recompensa entre visita e crédito usa operação recuperável, sem transação distribuída global.
+- **Disponibilidade:** `/health` indica vida do processo; `/ready` verifica dependências. PostgreSQL e RabbitMQ têm volumes persistentes. A topologia local tem instância única de banco, broker e gateway, portanto não oferece alta disponibilidade.
+- **Segurança:** JWT RS256, sessões de refresh, credencial interna, papéis, cifragem/HMAC de dados sensíveis e logs correlacionados. O check-in não persiste o GPS do turista.
 
-| Variável | Padrão / finalidade |
-| --- | --- |
-| `APP_ENV` | `development` no ambiente local |
-| `ADMIN_EMAIL` | `admin@example.com`; definir antes da primeira inicialização |
-| `SECRETS_DIR` | `./secrets`; credenciais, certificados e chaves |
-| `EDGE_PUBLIC_URL`, `EDGE_CORS_ORIGIN` | `https://localhost:8443` e `http://localhost:3000`, respectivamente; URL da API e origem permitida |
-| `DEPLOYMENT_CITY`, `DEPLOYMENT_TIMEZONE` | `Manaus`, `America/Manaus` |
-| `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | Sessões de 15 minutos / 7 dias |
-| `PUSH_PROVIDER` | `disabled`; ativação FCM descrita abaixo |
+## Tutorial local do zero
 
-Segredos são montados por serviço e não devem ser versionados. Preserve as chaves de cifragem junto dos backups. O bootstrap reutiliza um diretório de segredos existente e exige que esteja completo; instalações anteriores à S6 devem seguir o [procedimento de upgrade](docs/implementation/S6_BACKEND.md).
+Os comandos abaixo usam **PowerShell no Windows**. Instale Git, [Docker Desktop](https://docs.docker.com/desktop/) com contêineres Linux e Compose v2, e [uv](https://docs.astral.sh/uv/getting-started/installation/). No Linux/macOS, use `cp` em vez de `Copy-Item` e o shell correspondente. Verifique:
+
+```powershell
+git --version
+docker --version
+docker compose version
+uv --version
+docker info
+```
+
+1. Clone e entre no projeto:
+
+   ```powershell
+   git clone <URL_DO_REPOSITORIO>
+   Set-Location passanorte-backend
+   ```
+
+2. Crie a configuração local e ajuste `ADMIN_EMAIL`, `EDGE_CORS_ORIGIN` e cidade/fuso, se necessário, **antes** da primeira execução:
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+   O padrão é `APP_ENV=development`, `ADMIN_EMAIL=admin@example.com`, `EDGE_PUBLIC_URL=https://localhost:8443`, `SECRETS_DIR=./secrets` e push desativado. O `.env` alimenta a interpolação do Compose; só variáveis declaradas em `compose.yaml` chegam aos contêineres. Preserve um `.env` existente.
+
+3. Instale as dependências do lockfile e inicialize a infraestrutura:
+
+   ```powershell
+   uv sync --frozen
+   uv run --frozen python scripts/bootstrap.py
+   ```
+
+   Na primeira execução, o bootstrap gera `secrets/`, valida os arquivos, constrói imagens, inicia banco/broker, provisiona schemas e papéis, aplica migrations, cria o administrador e verifica a API pelo Kong. Aguarde código de saída zero.
+
+4. Verifique e abra o Swagger do Auth:
+
+   ```powershell
+   docker compose ps -a
+   Start-Process 'https://localhost:8443/docs/auth'
+   ```
+
+   O certificado TLS de desenvolvimento é autoassinado; confie nele para o acesso local. Ele é gerado para `localhost` e `127.0.0.1` com validade de 90 dias. Os demais contratos estão em `/docs/catalog`, `/docs/gamification`, `/docs/benefits`, `/docs/insights` e `/docs/notifications`; JSON em `/openapi/{serviço}.json`. Swagger é habilitado em desenvolvimento.
+
+5. Chame `POST /api/v1/session` com o email de `ADMIN_EMAIL` e a senha em `secrets/admin-password`; use o `access_token` em **Authorize**. Para uma jornada de turista, crie a conta em `POST /api/v1/tourists` e autentique essa conta.
+
+### Gestão dos secrets
+
+`scripts/generate_secrets.py` cria o conjunto inicial quando `secrets/` não existe: senhas do administrador, PostgreSQL e RabbitMQ; URLs de banco por domínio; chaves JWT, PII/HMAC, assinatura de recompensas e tokens de dispositivo; token interno; certificado e chave TLS. O Compose monta arquivos somente leitura apenas nos serviços pertinentes. `.env` e `secrets/` estão ignorados pelo Git. Confira antes de commitar:
+
+```powershell
+git status --short
+uv run --frozen python scripts/check_secrets.py
+```
+
+**Preserve `secrets/` junto ao backup dos volumes.** Não regenere apenas parte do conjunto com dados existentes: senhas deixam de corresponder ao banco/broker, e chaves podem invalidar sessões ou impedir a leitura de dados cifrados. O bootstrap reutiliza o diretório e falha se faltar um arquivo; restaure o conjunto completo. Restrinja acesso ao diretório com as ACLs do host. Para outro local, configure `SECRETS_DIR` em `.env` antes do primeiro bootstrap.
+
+O job `seed` é idempotente: mudar `ADMIN_EMAIL` posteriormente não altera o administrador existente nem redefine sua senha. Para instalação anterior à S6, siga o [procedimento de upgrade](docs/implementation/S6_BACKEND.md).
+
+### Parar, reiniciar e diagnosticar
 
 ```powershell
 docker compose ps -a
 docker compose logs --tail 100 auth catalog gamification benefits insights notifications
 docker compose logs provision migrate seed
 docker compose down
+uv run --frozen python scripts/bootstrap.py
 ```
 
-`down` preserva os dados PostgreSQL/RabbitMQ. Para iniciar novamente, execute o bootstrap. Para **apagar os dados locais**, use `uv run --frozen python scripts/bootstrap.py --reset-data`; as chaves são preservadas.
+`docker compose down` preserva os volumes. Para **apagar os dados locais** e recriar banco/broker com os mesmos secrets, execute `uv run --frozen python scripts/bootstrap.py --reset-data`. Esse comando remove os volumes do projeto Compose. Se a porta 8443 estiver ocupada, libere-a antes de iniciar.
 
-## Arquitetura e serviços
+### Push FCM opcional
 
-**Python 3.11 · FastAPI · SQLAlchemy · Alembic · PostgreSQL 16/pgvector · RabbitMQ · Kong.** Um banco PostgreSQL, com schemas e credenciais separados por domínio. HTTP interno autenticado e eventos com outbox/inbox persistentes permitem recuperação e deduplicação. Kong concentra HTTPS, JWT, CORS e rate limit; apenas a porta local **8443** é publicada.
+O ambiente básico usa `PUSH_PROVIDER=disabled`. Para envio real, obtenha uma credencial JSON de **conta de serviço do backend** no Firebase, guarde-a fora do Git e defina o caminho absoluto:
 
-```mermaid
-flowchart LR
-    Clientes[Android / Painel web] --> Kong
-    Kong --> APIs[Seis APIs FastAPI]
-    APIs --> DB[(PostgreSQL por domínio)]
-    APIs <--> Broker[RabbitMQ]
-    APIs --> FCM[FCM opcional]
+```powershell
+$env:FCM_CREDENTIALS_PATH = 'C:/credenciais/firebase-service-account.json'
+docker compose -f compose.yaml -f compose.fcm.yaml up -d --build --wait notifications
 ```
 
-| Serviço | Porta interna | Responsabilidade |
-| --- | --- | --- |
-| `auth` | 8001 | Identidade, sessões, perfis, interesses e usuários do painel |
-| `catalog` | 8002 | Categorias, pontos, horários, eventos e rotas |
-| `gamification` | 8004 | Check-ins, inscrições, progresso e coordenação de recompensas |
-| `insights` | 8005 | Projeções e indicadores administrativos |
-| `notifications` | 8006 | Inbox, preferências, dispositivos e worker push |
-| `benefits` | 8008 | Parceiros, saldo, lançamentos, cupons e validação |
+O override monta o JSON como secret e define `PUSH_PROVIDER=fcm`. Um dispositivo Android com token FCM válido é necessário para verificar a entrega. `google-services.json` é configuração do cliente Android, não a credencial do servidor. Veja [S6](docs/implementation/S6_BACKEND.md) para verificação e reprocessamento.
 
-`validation` integra o processo de Gamification. O serviço legado `chatbot` (8007) é opcional, sob o perfil Compose `chatbot`; RAG/Ollama das S7/S8 permanece fora do núcleo entregue. Consumers e workers rodam dentro dos processos das APIs. `/health` e `/ready` são verificações internas de saúde e dependências.
+## API, testes e estado da entrega
 
-## Endpoints
-
-Base local: `https://localhost:8443/api/v1`. Rotas protegidas usam `Authorization: Bearer <access_token>`. A tabela agrupa as operações públicas; o Swagger detalha corpos, filtros e permissões. `{id}` representa o identificador correspondente.
-
-| Serviço | Métodos e rotas |
-| --- | --- |
-| Auth | `POST /tourists`; `POST /session`; `POST /session/refresh`; `DELETE /session` |
-| Auth | `GET/PATCH /me`; `GET/PUT /me/interests`; `GET/POST /panel/users`; `PATCH/DELETE /panel/users/{id}` |
-| Catalog | `GET /categories`; `GET/POST /tourist-spots`; `GET/PATCH/DELETE /tourist-spots/{id}` |
-| Catalog | `GET /tourist-spots/{id}/external-links`; `PUT /tourist-spots/{id}/schedule`; `PATCH /tourist-spots/{id}/status`; `GET /admin/tourist-spots[/{id}]` |
-| Catalog | `GET/POST /events`; `PATCH/DELETE /events/{id}`; `GET /admin/events` |
-| Catalog | `GET/POST /routes`; `GET/PATCH/DELETE /routes/{id}`; `GET /admin/routes` |
-| Gamification | `GET/POST /visits`; `GET /visits/{spot_id}`; `POST/DELETE /routes/{id}/enrollments`; `GET /enrollments`; `GET/DELETE /enrollments/{id}` |
-| Gamification | `GET /reward-operations/{id}`; `POST /reward-operations/{id}/retry` |
-| Benefits | `GET/POST /partners`; `GET/PATCH/DELETE /partners/{id}`; `GET /me/balance` |
-| Benefits | `GET/POST /coupons`; `GET/PATCH/DELETE /coupons/{id}`; `GET /admin/coupons`; `POST /coupons/{id}/redemptions`; `GET /me/coupons`; `POST /coupon-validations` |
-| Insights | `GET /dashboard/summary`; `GET /accesses`; `GET /heatmap`; `GET /rankings/tourist-spots`; `GET /distributions/country-of-origin`; `GET /distributions/interests` |
-| Notifications | `GET /notifications`; `PATCH /notifications/{id}/read`; `GET /subscriptions`; `GET/PUT /notification-preferences`; `GET/POST /devices`; `DELETE /devices/{id}` |
-| Notifications | `GET /admin/push/status`; `GET /admin/push/dead-letters`; `POST /admin/push/dead-letters/{id}/retry` |
-
-As consultas administrativas de Insights aceitam `period=day|week|month|year|custom|all`; `custom` exige `from` e `to`. Resgates exigem `Idempotency-Key`. Interesses são alterados em `PUT /me/interests`; o serviço de notificações oferece apenas `GET /subscriptions`. Rotas `/internal/*` não são expostas pelo gateway.
-
-## Qualidade e testes
+Base: `https://localhost:8443/api/v1`. Rotas protegidas usam `Authorization: Bearer <access_token>`. Os OpenAPI detalham payloads e permissões. O [contrato Web](docs/planning/FRONTEND_WEB_INTEGRATION_CONTRACT.md) descreve a integração do painel.
 
 ```powershell
 uv run --frozen ruff check src tests scripts
@@ -112,40 +128,10 @@ uv run --frozen pytest -q
 uv run --frozen python scripts/smoke_s2.py --email admin@example.com --s3
 ```
 
-A [CI](.github/workflows/ci.yml) também verifica lock, segredos, build, migração até S6, jornadas integradas, recuperação, concorrência, reconciliação e backup/restore. Os smokes criam dados fictícios; use desenvolvimento ou homologação. Aceite de push real e desempenho é separado.
+Smokes e testes de integração podem criar dados fictícios: use desenvolvimento ou homologação. O núcleo S1–S6 está implementado sem depender do Chatbot. Envio FCM real, integração dos clientes e desempenho ainda exigem homologação. O [relatório S6](docs/implementation/S6_BACKEND.md) registra p95 local de 1.177 ms com 50 clientes, acima da meta de 500 ms. O Compose é referência local, não uma implantação de produção.
 
-## Próximos passos: Render, Firebase e Supabase
+## Documentação complementar
 
-A hospedagem **ainda não está configurada**. Topologia proposta: **Render para Kong e APIs, PostgreSQL gerenciado, RabbitMQ persistente e Firebase para push**. O Compose atual é a referência local, não uma configuração pronta de deploy no Render.
-
-1. **Serviços:** criar Kong como Web Service e as seis APIs como Private Services na mesma região. Usar Docker e os comandos Uvicorn do Compose; adaptar DNS interno, listener público à variável `PORT` e terminação TLS. O script `kong/entrypoint-render.sh` renderiza configuração do Kong; seu nome não indica integração com a plataforma Render. [Web Services](https://render.com/docs/web-services), [Private Services](https://render.com/docs/private-services).
-2. **Dados:** usar Render Postgres com pgvector e RabbitMQ gerenciado ou privado com disco persistente. Dimensionar conexões e recursos; discos persistentes exigem serviço pago. [Extensões PostgreSQL](https://render.com/docs/postgresql-extensions), [discos](https://render.com/docs/disks).
-3. **Provisionamento:** adaptar `scripts/provision_database.py`, que fixa host `db`, banco e usuário `passanorte`, e validar permissões do banco gerenciado. Executar provisionamento, migrations e criação do administrador em sequência controlada antes do tráfego.
-4. **Produção:** configurar `APP_ENV=production`, domínio/CORS, URLs privadas, TLS das conexões e arquivos secretos da plataforma. Manter separação runtime/migrator, chaves estáveis, backups, monitoramento e verificação de `/ready`.
-5. **Homologação:** testar jornadas, restauração e carga no ambiente hospedado; comprovar envio FCM e recepção no Android.
-
-### Firebase: push Android
-
-O adaptador **FCM HTTP v1 já está implementado**. Crie o projeto, habilite a API, cadastre o app Android e gere uma credencial de conta de serviço para o backend. O Android registra/renova seu token em `/devices`, trata mensagens de dados e deduplica por `notification_id`. A autenticação de usuários permanece no Auth do PassaNorte. [Documentação FCM](https://firebase.google.com/docs/cloud-messaging/server-environment).
-
-Para ativar localmente com credencial e dispositivo de teste válidos:
-
-```powershell
-$env:FCM_CREDENTIALS_PATH = 'C:/credenciais/firebase-service-account.json'
-docker compose -f compose.yaml -f compose.fcm.yaml up -d --build --wait notifications
-```
-
-No Render, use `PUSH_PROVIDER=fcm` e `FCM_CREDENTIALS_FILE` apontando para o arquivo secreto montado. A chave do servidor nunca vai para o app ou Git; `google-services.json` é a configuração do Android, não a credencial do backend.
-
-### Supabase: alternativa de PostgreSQL
-
-Supabase pode ser combinado com Render e Firebase, mas requer adaptação: **o schema `auth` do Supabase conflita com o Auth do PassaNorte**. Renomeie/isole o schema da aplicação e ajuste migrations e privilégios antes de executar o provisionador. [Arquitetura Auth](https://supabase.com/docs/guides/auth/architecture).
-
-Revise TLS, limites de conexões e conectividade IPv4/IPv6; prefira conexão direta para migrations/backup e avalie pooler em modo sessão para processos persistentes. Supabase não substitui RabbitMQ; Firebase continua responsável pelo push. [Conexões PostgreSQL](https://supabase.com/docs/guides/database/connecting-to-postgres).
-
-## Documentação
-
-- [Plano e contrato de integração Web e painel administrativo](docs/planning/FRONTEND_WEB_INTEGRATION_CONTRACT.md)
-- [Planejamento e requisitos](docs/planning/PASSANORTE_IMPLEMENTATION_PLAN.md)
-- [Arquitetura e limites dos serviços](docs/architecture/ADR-002-S2-service-boundaries.md) · [Segurança](docs/architecture/ADR-001-S1-security.md)
-- [S3: identidade e catálogo](docs/implementation/S3_BACKEND.md) · [S4: visitas e recompensas](docs/implementation/S4_BACKEND.md) · [S5: cupons](docs/implementation/S5_BACKEND.md) · [S6: notificações e analytics](docs/implementation/S6_BACKEND.md)
+- [Limites dos serviços e persistência](docs/architecture/ADR-002-S2-service-boundaries.md) e [segurança](docs/architecture/ADR-001-S1-security.md)
+- [Plano de implementação](docs/planning/PASSANORTE_IMPLEMENTATION_PLAN.md)
+- [S3](docs/implementation/S3_BACKEND.md), [S4](docs/implementation/S4_BACKEND.md), [S5](docs/implementation/S5_BACKEND.md) e [S6](docs/implementation/S6_BACKEND.md)

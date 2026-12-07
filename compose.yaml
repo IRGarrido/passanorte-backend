@@ -233,6 +233,8 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-stub}
       LLM_OLLAMA_URL: ${LLM_OLLAMA_URL:-http://host.docker.internal:11434}
       LLM_OLLAMA_MODEL: ${LLM_OLLAMA_MODEL:-llama3.1}
+      LLM_OLLAMA_API_KEY: ${LLM_OLLAMA_API_KEY:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
     secrets: [database_chatbot, rabbit_url]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8007/ready')"]
@@ -270,7 +272,7 @@ services:
       KONG_PROXY_LISTEN: "0.0.0.0:8443 ssl http2"
       KONG_SSL_CERT: /run/secrets/edge_cert
       KONG_SSL_CERT_KEY: /run/secrets/edge_key
-      EDGE_CORS_ORIGIN: ${EDGE_CORS_ORIGIN:-http://localhost:3000}
+      EDGE_CORS_ORIGIN: ${EDGE_CORS_ORIGIN:-http://localhost:3000,https://localhost:8443}
       JWT_PUBLIC_KEYS_DIR: /run/public-keys
     healthcheck:
       test: ["CMD", "kong", "health"]

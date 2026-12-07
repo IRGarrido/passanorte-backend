@@ -99,6 +99,8 @@ class OllamaProvider(LLMProvider):
 
         base_url = str(Settings.load().llm_ollama_url).rstrip("/")
         model = Settings.load().llm_ollama_model
+        api_key = secret("LLM_OLLAMA_API_KEY", required=False).strip()
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         prompt = (
             "Você é o assistente de turismo PassaNorte. Responda em português, "
             "usando SOMENTE os itens do contexto a seguir (nunca invente pontos).\n"
@@ -109,6 +111,7 @@ class OllamaProvider(LLMProvider):
             resp = httpx.post(
                 f"{base_url}/api/generate",
                 json={"model": model, "prompt": prompt, "stream": False},
+                headers=headers,
                 timeout=60.0,
             )
             resp.raise_for_status()
