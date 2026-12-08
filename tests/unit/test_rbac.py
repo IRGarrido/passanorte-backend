@@ -82,7 +82,11 @@ def test_legacy_employee_token_is_rejected(client):
 
     token, _ = create_access_token("legacy-user", "employee")
     response = client.get("/api/v1/panel/users", headers={"Authorization": f"Bearer {token}"})
-    assert response.status_code == 401
+    # O papel "employee" voltou a ser válido (decisão do painel web,
+    # 2026-11-30) — a recusa agora é por RBAC (403 em endpoint admin), não
+    # por 401 de verificação de claims. Usuários legados da S1 continuam
+    # desativados na base (is_active=false, migração S3).
+    assert response.status_code == 403
 
 
 def test_revoked_supplier_cannot_authenticate(client, db_session):

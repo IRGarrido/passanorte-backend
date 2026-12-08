@@ -101,6 +101,10 @@ done
 "${compose[@]}" start rabbitmq
 trap - EXIT
 "${compose[@]}" up -d --wait --wait-timeout 180
+# Auth restarted with a new IP during the recovery drills above; Kong caches
+# upstream DNS and would 502 the smoke below on a cold stack. Recreating Kong
+# re-resolves it (same remedy as the outage steps in ci.yml; idempotent).
+"${compose[@]}" up -d --force-recreate --no-deps --wait kong
 for attempt in {1..30}; do
   processed=$(query "SELECT count(*) FROM insights.inbox WHERE event_id = '$event_id'")
   if [[ "$processed" == 1 ]]; then

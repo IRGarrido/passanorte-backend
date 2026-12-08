@@ -112,6 +112,12 @@ def main() -> None:
                 operation = pending.json()["operation_id"]
             finally:
                 subprocess.run([*compose, "start", "rabbitmq", "benefits"], check=True)
+            # The restarted upstreams return with new IPs and Kong caches
+            # upstream DNS, so the next requests would 502 on stale targets.
+            # Recreating Kong re-resolves it (same remedy as
+            # verify_s2_recovery.sh; idempotent).
+            subprocess.run([*compose, "up", "-d", "--force-recreate",
+                            "--no-deps", "--wait", "kong"], check=True)
             for _ in range(90):
                 response = client.get(f"/api/v1/reward-operations/{operation}", headers=tourist)
                 if response.is_success and response.json()["reward_status"] == "confirmed":

@@ -31,7 +31,7 @@ services:
         regex_priority: 100
         strip_path: false
         paths: ["~/api/v1/session/?$"]
-      # autenticado: todo o resto de /tourists /session /me /employees
+      # autenticado: todo o resto de /tourists /session /me
       - name: auth-api
         strip_path: false
         paths:
@@ -76,6 +76,9 @@ services:
         paths:
           - "~/api/v1/(tourist-spots|admin/tourist-spots|admin/events|admin/routes|categories|events)(/.*)?$"
           - "~/api/v1/routes(?:/[^/]+)?/?$"
+          # rotas de turismo sob a superfície do painel (SPE-05; o brinde
+          # /gami-fication/prizes é do serviço gamification)
+          - "~/api/v1/gamification/routes(/.*)?$"
         plugins:
           - name: jwt
             config:
@@ -125,6 +128,9 @@ services:
         paths:
           - "~/api/v1/(visits|enrollments|reward-operations)(/.*)?$"
           - "~/api/v1/routes/[^/]+/enrollments/?$"
+          # superfície do painel web (SPE-05/SPE-06): estoque de brindes,
+          # validação/concessão e pontos de retirada do papel
+          - "~/api/v1/gamification/(prizes|redemptions|pickup-spots)(/.*)?$"
         plugins:
           - name: jwt
             config:
@@ -146,7 +152,10 @@ services:
         paths: ["~/docs/insights/?$", '~/openapi/insights\.json$']
       - name: insights-api
         strip_path: false
-        paths: ["~/api/v1/(dashboard|heatmap|accesses|rankings|distributions)(/.*)?$"]
+        paths:
+          - "~/api/v1/(heatmap|accesses|rankings|distributions)(/.*)?$"
+          # superfície do painel web (SPE-07)
+          - "~/api/v1/dashboard(/.*)?$"
         plugins:
           - name: jwt
             config:

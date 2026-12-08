@@ -88,7 +88,12 @@ class GeminiProvider(LLMProvider):
 
 
 class OllamaProvider(LLMProvider):
-    """Ollama local (D-08); modelo configurável via LLM_OLLAMA_MODEL."""
+    """Ollama local ou gateway compatível (D-08); modelo via LLM_OLLAMA_MODEL.
+
+    `LLM_OLLAMA_API_KEY` (ou `LLM_OLLAMA_API_KEY_FILE`) é opcional: para Ollama
+    local fica vazia; gateways que exigem autenticação recebem o header
+    `Authorization: Bearer <chave>`.
+    """
 
     name = "ollama"
 
